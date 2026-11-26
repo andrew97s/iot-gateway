@@ -28,7 +28,8 @@ public final class GatewayIdentity {
         }
         long now = System.currentTimeMillis();
         String value = cached;
-        if (value != null && now < expireAt) {
+        // 第二个条件：系统时间被往回调时缓存也照常过期
+        if (value != null && now < expireAt && expireAt - now <= CACHE_MILLIS) {
             return value;
         }
         value = load();

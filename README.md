@@ -25,7 +25,7 @@
 | 告警类型 | `views/gateway/alarmtype/index.vue` | `/sys/alarm-type/*`（编码/名称/级别/插件别名映射） |
 | 设备类型 | `views/gateway/devicetype/index.vue` | `/sys/device-type/*`（编码/名称/插件别名映射，多别名可对应同一类型） |
 | 监测类型 | `views/gateway/monitortype/index.vue` | `/sys/monitor-type/*`（枚举值/线性值、单位、枚举定义、插件别名映射） |
-| 系统配置 | `views/gateway/settings/index.vue` | `GET /sys/network/interfaces`、`GET/PUT /sys/setting/params`、`/sys/upstream/*`（多上级平台：HTTP/Redis/RabbitMQ + 连接测试）、`/sys/cascade/*`（级联上级） |
+| 系统配置 | `views/gateway/settings/index.vue` | `GET /sys/network/interfaces`、`GET/PUT /sys/setting/params`、`GET/PUT /sys/time`（查看 / 设置网关系统时间）、`/sys/upstream/*`（多上级平台：HTTP/Redis/RabbitMQ + 连接测试）、`/sys/cascade/*`（级联上级） |
 
 ## 统一消息格式（同步上级平台）
 

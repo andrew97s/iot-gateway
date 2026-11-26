@@ -289,7 +289,7 @@ public class MessageSyncHandler implements ThirdHandler {
         for (UpstreamChannel channel : channels.values()) {
             Map<String, Object> item = new LinkedHashMap<>();
             ZaSysUpstream upstream = channel.upstream;
-            boolean paused = channel.pausedUntil > now;
+            boolean paused = channel.pausedAt(now);
             item.put("code", upstream.getCode());
             item.put("name", upstream.getName());
             item.put("pushType", upstream.getPushType());
@@ -399,6 +399,15 @@ public class MessageSyncHandler implements ThirdHandler {
             this.sender = sender;
         }
 
+        /**
+         * 当前是否处于熔断暂停。暂停时长不会超过 {@link #BREAKER_OPEN_MILLIS}，
+         * 超出说明系统时间被往回调过，此时按已恢复处理，避免通道长时间停推。
+         */
+        boolean pausedAt(long now) {
+            long until = pausedUntil;
+            return until > now && until - now <= BREAKER_OPEN_MILLIS;
+        }
+
         boolean senderAlive() {
             MessageSender current = sender;
             return current != null && current.isAlive();
@@ -452,7 +461,7 @@ public class MessageSyncHandler implements ThirdHandler {
         synchronized UpstreamPushResult push(List<String> envelopes, boolean force) {
             UpstreamPushResult result = newResult(upstream);
             long now = System.currentTimeMillis();
-            if (!force && pausedUntil > now) {
+            if (!force && pausedAt(now)) {
                 // 熔断期间不再尝试，直接记失败，由自动重试稍后补推
                 result.setSuccess(false);
                 result.setError("通道连续失败 " + consecutiveFailures + " 次，暂停推送 "
@@ -465,7 +474,8 @@ public class MessageSyncHandler implements ThirdHandler {
                 }
                 if (sender == null || !sender.isAlive()) {
                     // 连接断了（MQ/Redis 重启、初始化失败等）：限频重连
-                    if (force || now - lastConnectAttempt >= RECONNECT_INTERVAL_MILLIS) {
+                    // now < lastConnectAttempt：系统时间被往回调，不能因此一直不重连
+                    if (force || now < lastConnectAttempt || now - lastConnectAttempt >= RECONNECT_INTERVAL_MILLIS) {
                         connect();
                     }
                     if (sender == null || !sender.isAlive()) {

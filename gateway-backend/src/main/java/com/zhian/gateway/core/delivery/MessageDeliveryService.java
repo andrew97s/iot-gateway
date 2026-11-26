@@ -91,9 +91,12 @@ public class MessageDeliveryService {
     private final Set<Long> scheduledRetries = ConcurrentHashMap.newKeySet();
 
     private final long startedAt = System.currentTimeMillis();
+    /** 计时一律用单调时钟：页面上修改系统时间后，重试与恢复的等待不受影响 */
+    private final long startedNanos = System.nanoTime();
     private volatile boolean recovered;
 
-    private volatile long configExpireAt;
+    private volatile boolean configLoaded;
+    private volatile long configLoadedNanos;
     private volatile boolean retryEnabled = true;
     private volatile int retryMax = DEFAULT_RETRY_MAX;
 
@@ -243,7 +246,7 @@ public class MessageDeliveryService {
             return;
         }
         if (scheduledRetries.add(rowId)) {
-            retryQueue.add(new RetryEntry(rowId, attemptsMade, System.currentTimeMillis() + delayMillis));
+            retryQueue.add(new RetryEntry(rowId, attemptsMade, delayMillis));
         }
     }
 
@@ -252,7 +255,8 @@ public class MessageDeliveryService {
      */
     @Scheduled(fixedDelay = 5000L, initialDelay = 15000L)
     public void drainRetries() {
-        if (!recovered && System.currentTimeMillis() - startedAt >= RECOVER_DELAY_MILLIS && syncHandler.hasUpstreams()) {
+        if (!recovered && TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos) >= RECOVER_DELAY_MILLIS
+                && syncHandler.hasUpstreams()) {
             recovered = true;
             try {
                 recoverAfterRestart();
@@ -336,11 +340,12 @@ public class MessageDeliveryService {
     }
 
     private void refreshConfig() {
-        long now = System.currentTimeMillis();
-        if (now < configExpireAt) {
+        long now = System.nanoTime();
+        if (configLoaded && now - configLoadedNanos < TimeUnit.MILLISECONDS.toNanos(CONFIG_CACHE_MILLIS)) {
             return;
         }
-        configExpireAt = now + CONFIG_CACHE_MILLIS;
+        configLoadedNanos = now;
+        configLoaded = true;
         try {
             String enabled = configService.selectConfigByKey(KEY_RETRY_ENABLED);
             retryEnabled = enabled == null || enabled.trim().isEmpty() || !"false".equalsIgnoreCase(enabled.trim());
@@ -387,23 +392,25 @@ public class MessageDeliveryService {
         final Long messageId;
         /** 已经重试过的次数 */
         final int attemptsMade;
-        final long dueAt;
+        /** 到期时刻（System.nanoTime 刻度，不随系统时间调整而变化） */
+        final long dueNanos;
 
-        RetryEntry(Long messageId, int attemptsMade, long dueAt) {
+        RetryEntry(Long messageId, int attemptsMade, long delayMillis) {
             this.messageId = messageId;
             this.attemptsMade = attemptsMade;
-            this.dueAt = dueAt;
+            this.dueNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(0L, delayMillis));
         }
 
         @Override
         public long getDelay(TimeUnit unit) {
-            return unit.convert(dueAt - System.currentTimeMillis(), TimeUnit.MILLISECONDS);
+            return unit.convert(dueNanos - System.nanoTime(), TimeUnit.NANOSECONDS);
         }
 
         @Override
         public int compareTo(Delayed other) {
             if (other instanceof RetryEntry) {
-                return Long.compare(dueAt, ((RetryEntry) other).dueAt);
+                // nanoTime 可能溢出，按差值比较
+                return Long.signum(dueNanos - ((RetryEntry) other).dueNanos);
             }
             return Long.compare(getDelay(TimeUnit.MILLISECONDS), other.getDelay(TimeUnit.MILLISECONDS));
         }

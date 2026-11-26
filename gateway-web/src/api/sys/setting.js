@@ -19,6 +19,25 @@ export function saveCoreParams(data) {
   })
 }
 
+// ==================== 系统时间 ====================
+
+// 查询网关宿主机当前时间
+export function getSystemTime() {
+  return request({
+    url: '/sys/time',
+    method: 'get'
+  })
+}
+
+// 设置网关宿主机系统时间：{ timestamp } 按时间戳，或 { datetime } 按网关时区
+export function setSystemTime(data) {
+  return request({
+    url: '/sys/time',
+    method: 'put',
+    data
+  })
+}
+
 // ==================== 网络 / IP ====================
 
 // 枚举本机网卡

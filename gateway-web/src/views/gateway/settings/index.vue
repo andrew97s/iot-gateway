@@ -21,7 +21,7 @@
                     <span class="gw-badge" :class="nic.up ? 'ok' : 'off'">{{ nic.up ? '已连接' : '未连接' }}</span>
                   </div>
                   <div class="gw-card-body">
-                    <el-form v-if="netForm[nic.name]" label-width="90px" size="default">
+                    <el-form label-width="90px" size="default" v-if="netForm[nic.name]">
                       <el-form-item label="获取方式">
                         <el-radio-group v-model="netForm[nic.name].mode">
                           <el-radio label="dhcp">DHCP 自动获取</el-radio>
@@ -65,88 +65,140 @@
         <!-- ==================== 系统核心参数 ==================== -->
         <el-tab-pane label="系统核心参数" name="core">
           <div class="tab-body" v-loading="coreLoading">
-            <el-row :gutter="14">
-              <el-col :lg="12" :xs="24">
-                <div class="gw-card">
-                  <div class="gw-card-head"><h2>网关标识</h2></div>
-                  <div class="gw-card-body">
-                    <el-form label-width="170px">
-                      <el-form-item label="网关名称">
-                        <el-input v-model="coreForm['gateway.name']" placeholder="如：园区一号网关" />
-                      </el-form-item>
-                      <el-form-item label="网关编码">
-                        <el-input v-model="coreForm['gateway.code']" placeholder="如：GW-0001" />
-                        <div class="gw-muted gw-small">同步上级平台时作为本网关标识</div>
-                      </el-form-item>
-                    </el-form>
+            <div class="gw-card mb14">
+              <div class="gw-card-head">
+                <h2>系统时间</h2>
+                <span class="gw-badge" :class="timeInfo?.supported === false ? 'warn' : 'ok'">
+                  {{ timeInfo?.supported === false ? '当前系统不支持校时' : '可校时' }}
+                </span>
+              </div>
+              <div class="gw-card-body time-body" v-loading="timeLoading">
+                <div class="time-main">
+                  <div class="time-clock">
+                    <div class="time-clock-value">{{ timeText }}</div>
+                    <div class="time-clock-meta">
+                      时区 {{ timeInfo?.timezone || '-' }}（UTC{{ timeInfo?.utcOffset || '' }}）
+                      <template v-if="timeSkewText"> · {{ timeSkewText }}</template>
+                    </div>
                   </div>
+                  <el-form class="time-form" label-position="top">
+                    <el-form-item label="设置为">
+                      <el-date-picker
+                        v-model="timeTarget"
+                        :clearable="false"
+                        format="YYYY-MM-DD HH:mm:ss"
+                        placeholder="选择日期时间"
+                        type="datetime"
+                        value-format="YYYY-MM-DD HH:mm:ss"
+                      />
+                    </el-form-item>
+                    <el-form-item label=" ">
+                      <el-button @click="useBrowserTime">填入本机时间</el-button>
+                      <el-button :loading="timeSaving" type="primary" v-hasPermi="['system:config:edit']" @click="saveSystemTime">
+                        设置系统时间
+                      </el-button>
+                    </el-form-item>
+                  </el-form>
                 </div>
-              </el-col>
-              <el-col :lg="12" :xs="24">
-                <div class="gw-card">
-                  <div class="gw-card-head"><h2>数据与存储</h2></div>
-                  <div class="gw-card-body">
-                    <el-form label-width="170px">
+                <div class="gw-muted gw-small">
+                  直接修改网关宿主机的系统时间并写入硬件时钟；改动超过数秒会先要求确认。 若设备开启了自动校时，设置可能被改回。
+                </div>
+              </div>
+            </div>
+
+            <div class="core-grid">
+              <div class="gw-card">
+                <div class="gw-card-head"><h2>网关标识</h2></div>
+                <div class="gw-card-body">
+                  <el-form class="core-form" label-position="top">
+                    <el-form-item label="网关名称">
+                      <el-input v-model="coreForm['gateway.name']" placeholder="如：园区一号网关" />
+                    </el-form-item>
+                    <el-form-item label="网关编码">
+                      <el-input v-model="coreForm['gateway.code']" placeholder="如：GW-0001" />
+                      <div class="gw-muted gw-small">同步上级平台时作为本网关标识</div>
+                    </el-form-item>
+                  </el-form>
+                </div>
+              </div>
+
+              <div class="gw-card">
+                <div class="gw-card-head"><h2>数据与存储</h2></div>
+                <div class="gw-card-body">
+                  <el-form class="core-form" label-position="top">
+                    <div class="core-pair">
                       <el-form-item label="数据保留天数">
-                        <el-input-number v-model="coreNumbers.preservedDays" :max="3650" :min="1" />
+                        <el-input-number v-model="coreNumbers.preservedDays" controls-position="right" :max="3650" :min="1" />
                         <div class="gw-muted gw-small">消息/错误日志超期后每日凌晨自动清理</div>
                       </el-form-item>
                       <el-form-item label="设备离线判定阈值（秒）">
-                        <el-input-number v-model="coreNumbers.offlineThreshold" :max="86400" :min="10" />
+                        <el-input-number v-model="coreNumbers.offlineThreshold" controls-position="right" :max="86400" :min="10" />
                       </el-form-item>
-                      <el-form-item label="临时文件目录">
-                        <el-input v-model="coreForm['gateway.temp.dir']" placeholder="留空则使用上传目录/temp" />
-                        <div class="gw-muted gw-small">截图等临时文件存放路径；可填绝对路径，或相对上传目录的子路径</div>
-                      </el-form-item>
-                      <el-form-item label="临时文件保留时长（小时）">
-                        <el-input-number v-model="coreNumbers.tempRetainHours" :max="8760" :min="1" />
-                        <div class="gw-muted gw-small">超时文件由定时任务自动删除</div>
-                      </el-form-item>
-                    </el-form>
-                  </div>
+                    </div>
+                    <el-form-item label="临时文件目录">
+                      <el-input v-model="coreForm['gateway.temp.dir']" placeholder="留空则使用上传目录/temp" />
+                      <div class="gw-muted gw-small">截图等临时文件存放路径；可填绝对路径，或相对上传目录的子路径</div>
+                    </el-form-item>
+                    <el-form-item label="临时文件保留时长（小时）">
+                      <el-input-number v-model="coreNumbers.tempRetainHours" controls-position="right" :max="8760" :min="1" />
+                      <div class="gw-muted gw-small">超时文件由定时任务自动删除</div>
+                    </el-form-item>
+                  </el-form>
                 </div>
-              </el-col>
-              <el-col :lg="24" :xs="24">
-                <div class="gw-card">
-                  <div class="gw-card-head"><h2>插件与同步策略</h2></div>
-                  <div class="gw-card-body">
-                    <el-form class="strategy-form" label-width="170px">
-                      <el-form-item label="插件异常自动重启">
-                        <el-switch v-model="coreSwitches.autorestart" />
-                        <div class="gw-muted gw-small">按下方阈值巡检真实连接并自动恢复异常插件</div>
-                      </el-form-item>
+              </div>
+
+              <div class="gw-card">
+                <div class="gw-card-head"><h2>插件健康与重启</h2></div>
+                <div class="gw-card-body">
+                  <el-form class="core-form" label-position="top">
+                    <el-form-item label="插件异常自动重启">
+                      <el-switch v-model="coreSwitches.autorestart" />
+                      <div class="gw-muted gw-small">按下方阈值巡检真实连接并自动恢复异常插件</div>
+                    </el-form-item>
+                    <div class="core-pair">
                       <el-form-item label="巡检间隔（秒）">
-                        <el-input-number v-model="coreNumbers.healthInterval" :max="3600" :min="2" />
+                        <el-input-number v-model="coreNumbers.healthInterval" controls-position="right" :max="3600" :min="2" />
                       </el-form-item>
                       <el-form-item label="检查超时（秒）">
-                        <el-input-number v-model="coreNumbers.healthTimeout" :max="60" :min="1" />
+                        <el-input-number v-model="coreNumbers.healthTimeout" controls-position="right" :max="60" :min="1" />
                       </el-form-item>
-                      <el-form-item label="失败 / 恢复阈值">
-                        <el-input-number v-model="coreNumbers.failureThreshold" :max="20" :min="1" />
-                        <span class="threshold-separator">/</span>
-                        <el-input-number v-model="coreNumbers.recoveryThreshold" :max="20" :min="1" />
+                    </div>
+                    <div class="core-pair">
+                      <el-form-item label="连续失败阈值">
+                        <el-input-number v-model="coreNumbers.failureThreshold" controls-position="right" :max="20" :min="1" />
                       </el-form-item>
-                      <el-form-item label="最大自动重启次数">
-                        <el-input-number v-model="coreNumbers.maxRestarts" :max="20" :min="0" />
-                        <div class="gw-muted gw-small">重启按 10 / 20 / 40 秒指数退避，0 表示不重启</div>
+                      <el-form-item label="连续恢复阈值">
+                        <el-input-number v-model="coreNumbers.recoveryThreshold" controls-position="right" :max="20" :min="1" />
                       </el-form-item>
-                      <el-form-item label="推送失败自动重试">
-                        <el-switch v-model="coreSwitches.syncRetry" />
-                        <div class="gw-muted gw-small">上级平台推送失败后按 30 秒起逐次加倍的间隔自动补推，只补推失败的平台</div>
-                      </el-form-item>
-                      <el-form-item label="最大自动重试次数">
-                        <el-input-number v-model="coreNumbers.syncRetryMax" :max="20" :min="0" />
-                        <div class="gw-muted gw-small">超过次数后保持“同步失败”，可在消息管理中手工重推</div>
-                      </el-form-item>
-                      <el-form-item label="新设备自动同步上级平台">
-                        <el-switch v-model="coreSwitches.autosync" />
-                        <div class="gw-muted gw-small">关闭时需在设备管理中手工指定同步</div>
-                      </el-form-item>
-                    </el-form>
-                  </div>
+                    </div>
+                    <el-form-item label="最大自动重启次数">
+                      <el-input-number v-model="coreNumbers.maxRestarts" controls-position="right" :max="20" :min="0" />
+                      <div class="gw-muted gw-small">重启按 10 / 20 / 40 秒指数退避，0 表示不重启</div>
+                    </el-form-item>
+                  </el-form>
                 </div>
-              </el-col>
-            </el-row>
+              </div>
+
+              <div class="gw-card">
+                <div class="gw-card-head"><h2>同步策略</h2></div>
+                <div class="gw-card-body">
+                  <el-form class="core-form" label-position="top">
+                    <el-form-item label="推送失败自动重试">
+                      <el-switch v-model="coreSwitches.syncRetry" />
+                      <div class="gw-muted gw-small">上级平台推送失败后按 30 秒起逐次加倍的间隔自动补推，只补推失败的平台</div>
+                    </el-form-item>
+                    <el-form-item label="最大自动重试次数">
+                      <el-input-number v-model="coreNumbers.syncRetryMax" controls-position="right" :max="20" :min="0" />
+                      <div class="gw-muted gw-small">超过次数后保持“同步失败”，可在消息管理中手工重推</div>
+                    </el-form-item>
+                    <el-form-item label="新设备自动同步上级平台">
+                      <el-switch v-model="coreSwitches.autosync" />
+                      <div class="gw-muted gw-small">关闭时需在设备管理中手工指定同步</div>
+                    </el-form-item>
+                  </el-form>
+                </div>
+              </div>
+            </div>
             <div class="tab-foot">
               <el-button :loading="coreSaving" type="primary" v-hasPermi="['system:config:edit']" @click="saveCore">保存核心参数</el-button>
             </div>
@@ -455,7 +507,16 @@
 </template>
 
 <script setup name="GatewaySettings">
-import { getCoreParams, saveCoreParams, listNetworkInterfaces, getNetworkConfig, saveNetworkConfig } from '@/api/sys/setting'
+import { onMounted, onUnmounted } from 'vue'
+import {
+  getCoreParams,
+  saveCoreParams,
+  getSystemTime,
+  setSystemTime,
+  listNetworkInterfaces,
+  getNetworkConfig,
+  saveNetworkConfig
+} from '@/api/sys/setting'
 import { selectUpstream, addUpstream, updateUpstream, delUpstream, testUpstream, getUpstreamStatus, getDeliveryStatus } from '@/api/sys/upstream'
 import { listCascade, addCascade, updateCascade, delCascade } from '@/api/sys/cascade'
 
@@ -575,6 +636,82 @@ const coreNumbers = reactive({
   syncRetryMax: 5
 })
 const coreSwitches = reactive({ autorestart: true, autosync: false, syncRetry: true })
+
+// ==================== 系统时间 ====================
+const timeLoading = ref(false)
+const timeSaving = ref(false)
+const timeInfo = ref(null)
+/** 网关时间与浏览器本地时间的毫秒差，用于时钟走秒 */
+const timeOffset = ref(0)
+const timeNow = ref(Date.now())
+const timeTarget = ref('')
+let timeTimer = null
+
+const timeText = computed(() => formatDateTime(new Date(timeNow.value + timeOffset.value)))
+const timeSkewText = computed(() => {
+  const skew = timeOffset.value
+  const abs = Math.abs(skew)
+  if (abs < 3000) return '与本机时间一致'
+  const text = abs < 60000 ? `${Math.round(abs / 1000)} 秒` : `${Math.round(abs / 60000)} 分钟`
+  return `比本机时间${skew > 0 ? '快' : '慢'}约 ${text}`
+})
+
+function pad2(n) {
+  return String(n).padStart(2, '0')
+}
+function formatDateTime(date) {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())} ${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`
+}
+
+async function loadSystemTime() {
+  timeLoading.value = true
+  try {
+    const res = await getSystemTime()
+    timeInfo.value = res.data || null
+    const serverNow = Number(res.data?.timestamp)
+    timeOffset.value = Number.isFinite(serverNow) ? serverNow - Date.now() : 0
+    timeNow.value = Date.now()
+    timeTarget.value = formatDateTime(new Date(timeNow.value + timeOffset.value))
+  } catch {
+    /* 错误提示由请求拦截器统一弹出 */
+  } finally {
+    timeLoading.value = false
+  }
+}
+
+function useBrowserTime() {
+  timeTarget.value = formatDateTime(new Date())
+}
+
+async function saveSystemTime() {
+  if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(timeTarget.value || '')) {
+    proxy.$modal.msgWarning('请选择要设置的时间')
+    return
+  }
+  const target = new Date(timeTarget.value.replace(' ', 'T')).getTime()
+  if (!Number.isFinite(target)) {
+    proxy.$modal.msgWarning('时间格式不正确')
+    return
+  }
+  // 与网关当前时间差得较大时先确认，避免手误把时间改飞
+  if (Math.abs(target - (Date.now() + timeOffset.value)) > 60000) {
+    try {
+      await proxy.$modal.confirm(`确认将网关系统时间设置为 ${timeTarget.value}？消息与日志的时间都会随之变化。`)
+    } catch (e) {
+      return
+    }
+  }
+  timeSaving.value = true
+  try {
+    const res = await setSystemTime({ datetime: timeTarget.value })
+    proxy.$modal.msgSuccess(res.note || '系统时间已设置')
+    await loadSystemTime()
+  } catch (e) {
+    // 失败原因已由请求拦截器弹出，这里不再重复提示
+  } finally {
+    timeSaving.value = false
+  }
+}
 
 async function loadCore() {
   coreLoading.value = true
@@ -940,9 +1077,19 @@ function deleteCascade(row) {
 }
 
 // ==================== 初始化 ====================
-loadNetwork()
-loadCore()
-loadUpstream()
+onMounted(() => {
+  loadNetwork()
+  loadCore()
+  loadSystemTime()
+  loadUpstream()
+  // 时钟走秒：每秒重算一次显示，时间本身来自网关与本地的差值
+  timeTimer = setInterval(() => {
+    timeNow.value = Date.now()
+  }, 1000)
+})
+onUnmounted(() => {
+  if (timeTimer) clearInterval(timeTimer)
+})
 </script>
 
 <style scoped>
@@ -970,19 +1117,104 @@ loadUpstream()
 .mt12 {
   margin-top: 12px;
 }
-.threshold-separator {
-  margin: 0 8px;
-  color: #94a3b8;
-}
-.strategy-form {
+/* 系统核心参数：按主题分成四张等高卡片，两列排布 */
+.core-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 28px;
+  gap: 14px;
+  align-items: stretch;
 }
 @media (max-width: 900px) {
-  .strategy-form {
+  .core-grid {
     grid-template-columns: 1fr;
   }
+}
+.core-grid > .gw-card {
+  display: flex;
+  flex-direction: column;
+}
+.core-grid > .gw-card > .gw-card-body {
+  flex: 1;
+}
+.core-form :deep(.el-form-item) {
+  margin-bottom: 14px;
+}
+.core-form :deep(.el-form-item:last-child) {
+  margin-bottom: 0;
+}
+.core-form :deep(.el-form-item__label) {
+  font-weight: 500;
+  line-height: 1.4;
+  margin-bottom: 4px;
+}
+.core-form :deep(.el-input),
+.core-form :deep(.el-input-number) {
+  width: 100%;
+}
+/* 数字框占满列宽，数值左对齐，避免窄列里数字贴着加减按钮 */
+.core-form :deep(.el-input-number .el-input__inner) {
+  text-align: left;
+}
+.core-form :deep(.el-input-number.is-controls-right .el-input__wrapper) {
+  padding-left: 12px;
+}
+.core-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 14px;
+}
+.core-form .gw-muted {
+  margin-top: 4px;
+  line-height: 1.5;
+}
+
+/* 系统时间 */
+.time-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+/* 大号时间与设置控件同一行、垂直居中；窄屏自动换行 */
+.time-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 32px;
+}
+.time-clock {
+  min-width: 240px;
+}
+/* 表单项标签在卡片里占位，把整组下移，使输入框与左侧大号时间垂直居中对齐 */
+.time-clock-value {
+  font-size: 26px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.5px;
+  color: #0f172a;
+  line-height: 1.2;
+}
+.time-clock-meta {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #64748b;
+}
+.time-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0 12px;
+}
+.time-form :deep(.el-form-item) {
+  margin-bottom: 0;
+}
+.time-form :deep(.el-form-item__label) {
+  font-weight: 500;
+  line-height: 1.4;
+  margin-bottom: 4px;
+}
+.time-body > .gw-muted {
+  flex-basis: 100%;
+  line-height: 1.6;
 }
 .dialog-form :deep(.el-form-item__content) {
   min-width: 0;
