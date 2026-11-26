@@ -8,6 +8,7 @@ import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.core.page.TableDataInfo;
 import com.zhian.gateway.common.enums.BusinessType;
 import com.zhian.gateway.common.utils.StringUtils;
+import com.zhian.gateway.core.delivery.MessageDeliveryService;
 import com.zhian.gateway.sys.domain.ZaSysUpstream;
 import com.zhian.gateway.sys.mapper.ZaSysUpstreamMapper;
 import com.zhian.gateway.third.gw.MessageSyncHandler;
@@ -37,6 +38,9 @@ public class ZaSysUpstreamController extends BaseController {
     @Autowired
     private MessageSyncHandler messageSyncHandler;
 
+    @Autowired
+    private MessageDeliveryService deliveryService;
+
     private LambdaQueryWrapper<ZaSysUpstream> buildQuery(ZaSysUpstream query) {
         return Wrappers.lambdaQuery(ZaSysUpstream.class)
                 .like(StringUtils.isNotEmpty(query.getName()), ZaSysUpstream::getName, query.getName())
@@ -64,6 +68,12 @@ public class ZaSysUpstreamController extends BaseController {
     @GetMapping("/status")
     public R runtimeStatus() {
         return success(messageSyncHandler.upstreamRuntimeStatus());
+    }
+
+    @ApiOperation("北向投递状态：待推送、待重试数量与重试策略")
+    @GetMapping("/delivery")
+    public R deliveryStatus() {
+        return success(deliveryService.status());
     }
 
     @ApiOperation("上级平台详情")

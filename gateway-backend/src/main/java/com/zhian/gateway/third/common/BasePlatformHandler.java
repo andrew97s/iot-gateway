@@ -9,7 +9,10 @@ import com.zhian.gateway.common.constant.Constants;
 import com.zhian.gateway.common.core.cache.Cache;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.utils.spring.SpringUtils;
+import com.zhian.gateway.common.utils.uuid.SnowflakeIdWorker;
+import com.zhian.gateway.core.delivery.MessageDeliveryService;
 import com.zhian.gateway.core.message.AlarmPayload;
+import com.zhian.gateway.core.message.DeviceStatePayload;
 import com.zhian.gateway.core.message.Message;
 import com.zhian.gateway.core.message.MessageDevice;
 import com.zhian.gateway.core.message.MsgProcessContext;
@@ -65,6 +68,11 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
      */
     @Autowired
     protected MessageSyncHandler messageSyncHandler;
+    /**
+     * 北向投递：记录消息日志并异步推送上级平台（含失败重试）
+     */
+    @Autowired
+    protected MessageDeliveryService deliveryService;
     /**
      * The Cascade handler.
      */
@@ -176,45 +184,28 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
     }
 
     /**
-     * 推送消息（兼容旧调用：转换统一消息后推送全部上级平台 + 级联）
+     * 推送消息（兼容还在使用旧事件模型 MqMessage 的插件）。
+     * 在这里转成统一消息信封：处于一次消息处置过程中时并入本次处置，由基类统一记录和推送；
+     * 否则（定时同步、接口回调等）单独提交。上级平台看到的格式与新插件完全一致。
      *
      * @param message the message
      */
     public void consumeMsg(MqMessage message) {
-        //转换统一消息并推送到全部上级平台
-        messageSyncHandler.processMsg(message);
-        //推送到级联上级
-        cascadeHandler.pushMsg(message);
-    }
-
-    /**
-     * 转换统一消息并推送全部上级平台，返回统一报文与各平台推送结果（写入消息日志）
-     *
-     * @param info the info
-     */
-    protected void convertAndPush(ProcessInfo info) {
-        List<Message> msgList = info.getMsgList();
-
-        if (CollUtil.isEmpty(msgList)) {
+        if (message == null) {
             return;
         }
-
-        // 统一消息
-        String unifiedJson = JSON.toJSONString(msgList.size() == 1 ? msgList.get(0) : msgList);
-        // 执行推送
-        List<MessageSyncHandler.UpstreamPushResult> results = new ArrayList<>(
-                messageSyncHandler.pushToUpstreams(unifiedJson)
-        );
-        // TODO 3. 级联上级平台（WebSocket）沿用原始事件通道
+        Message unified = messageSyncHandler.toMessage(message);
+        if (MsgProcessContext.isActive()) {
+            MsgProcessContext.addMsg(unified);
+        } else {
+            deliveryService.submitStandalone(unified, message.getMsgData());
+        }
+        //推送到级联上级（级联通道沿用原始事件格式）
         try {
-            // cascadeHandler.pushMsg(message);
+            cascadeHandler.pushMsg(message);
         } catch (Exception e) {
             log.warn("级联推送失败: {}", e.getMessage());
         }
-
-        // 保存推送结果
-        info.setUnifiedContent(unifiedJson);
-        info.setPushResults(results);
     }
 
     /**
@@ -227,27 +218,63 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
         return R.error("当前暂不支持反控操作!");
     }
 
+    /**
+     * 反控：下发指令并记录一条 control 统一消息（指令 + 实际执行结果）。
+     * 每次反控都有指令ID（eventId），调用方未传时由网关生成，随结果一并返回，便于对账。
+     */
     @Override
     public R control(ControlVo controlVo) {
-        R result = null;
-        try {
-            MsgProcessContext.start(controlVo, platform);
-            result = doControl(controlVo);
-        } catch (Exception e) {
-            log.error("反控失败:{}", e.getMessage());
-            result = R.error(e.getMessage());
-        } finally {
-            MsgProcessContext.getProcessInfo().setDevice(controlVo.getDevice());
-
-            MsgProcessContext.addMsg(MessageBuilder.buildControl(controlVo.getDevice(), controlVo));
-            // 处理结果
-            MsgProcessContext.getProcessInfo().setUnifiedContent(JSON.toJSONString(result));
-            // 控制参数
-            MsgProcessContext.getProcessInfo().setContent(JSON.toJSONString(controlVo));
-            logMessage(MsgProcessContext.finishAndGet());
+        if (StrUtil.isBlank(controlVo.getEventId())) {
+            controlVo.setEventId(SnowflakeIdWorker.getInstance().nextStringId());
         }
-
+        // 反控可能发生在消息处置线程里（如级联下发），保留外层上下文，结束后恢复
+        ProcessInfo outer = MsgProcessContext.getProcessInfo();
+        R result = null;
+        ProcessInfo info = MsgProcessContext.start(controlRecord(controlVo), platform);
+        try {
+            result = doControl(controlVo);
+            if (result == null) {
+                result = R.error("反控未返回结果");
+            }
+        } catch (Exception e) {
+            log.error("反控失败: device={}, cmd={}", controlVo.getCode(), controlVo.getCommand(), e);
+            result = R.error(StrUtil.isBlank(e.getMessage()) ? "反控执行异常" : e.getMessage());
+        } finally {
+            try {
+                info.setDevice(controlVo.getDevice());
+                info.setEndTime(new Date());
+                info.setHandleStatus(result != null && result.isSuccess() ? Constants.YES : "0");
+                info.setHandleResult(result == null ? null : String.valueOf(result.get(R.MSG_TAG)));
+                info.setMsgList(Collections.singletonList(
+                        MessageBuilder.buildControl(controlVo.getDevice(), controlVo, result)));
+                // 反控结果通过接口同步返回给调用方，不再向上级平台重复推送，只记录
+                deliveryService.record(info);
+            } catch (Exception e) {
+                log.warn("记录反控日志失败: {}", e.getMessage());
+            } finally {
+                if (outer != null) {
+                    MsgProcessContext.setProcessInfo(outer);
+                } else {
+                    MsgProcessContext.clear();
+                }
+            }
+        }
+        if (result != null && !result.containsKey("commandId")) {
+            result.put("commandId", controlVo.getEventId());
+        }
         return result;
+    }
+
+    /** 反控日志里的原始内容：指令本身，不含整份设备档案 */
+    private static String controlRecord(ControlVo controlVo) {
+        Map<String, Object> record = new LinkedHashMap<>();
+        record.put("commandId", controlVo.getEventId());
+        record.put("deviceId", controlVo.getDeviceId());
+        record.put("code", controlVo.getCode());
+        record.put("net", controlVo.getNet());
+        record.put("command", controlVo.getCommand());
+        record.put("value", controlVo.getValue());
+        return JSON.toJSONString(record);
     }
 
     /**
@@ -272,8 +299,8 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
             return;
         }
         lastActivityTime = System.currentTimeMillis();
-        // 记录操作日志
-        ProcessInfo info = null;
+        // 插件之间会转交消息（如总线消息分发给具体插件），嵌套处置结束后要恢复外层上下文
+        ProcessInfo outer = MsgProcessContext.getProcessInfo();
         try {
             MsgProcessContext.start(msgObject, platform);
             if (!isAlive()) {
@@ -282,28 +309,35 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
                 return;
             }
             doProcessMsg((T) msgObject);
-            info = MsgProcessContext.getProcessInfo();
-            // 转换统一消息并推送上级平台，收集统一报文与逐平台推送结果
+            ProcessInfo info = MsgProcessContext.getProcessInfo();
             if (info != null && CollUtil.isNotEmpty(info.getMsgList())) {
-                // 处理后置业务
+                // 处理后置业务（设备在线状态同步）
                 postProcess(info);
-                // 消息转换&推送
-                convertAndPush(info);
             }
         } catch (Exception e) {
-            e.printStackTrace();
-            log.error("处理消息发生异常:{}", e.getMessage());
+            log.error("处理{}消息发生异常", getPlatform(), e);
             MsgProcessContext.failed(e.getMessage());
         } finally {
             // 清除设备信息
             MessageUtil.clear();
-            // 记录日志（原始报文 + 统一消息 + 各上级平台同步状态）
-            logMessage(MsgProcessContext.finishAndGet());
+            try {
+                // 记录日志（原始报文 + 统一消息）并异步推送上级平台
+                logMessage(MsgProcessContext.finishAndGet());
+            } catch (Exception e) {
+                log.error("记录并推送{}消息失败", getPlatform(), e);
+            } finally {
+                if (outer != null) {
+                    MsgProcessContext.setProcessInfo(outer);
+                } else {
+                    MsgProcessContext.clear();
+                }
+            }
         }
     }
 
     /**
-     * Log message.
+     * 提交一次处置的结果：写消息日志，并把产出的统一消息交给投递服务推送上级平台。
+     * 没有产出统一消息（心跳、被忽略的报文）时不记录。
      *
      * @param info the info
      */
@@ -311,9 +345,7 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
         if (info == null || CollUtil.isEmpty(info.getMsgList())) {
             return;
         }
-
-        // 判断当前插件最大支持记录消息的数量
-        zaSysMessageService.log(info);
+        deliveryService.submit(info);
     }
 
     /**
@@ -329,45 +361,61 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
             ZaSysDevice device = fetchDevice.call();
 
             MsgProcessContext.getProcessInfo().setDevice(device);
-
-            convertAndPush(MsgProcessContext.getProcessInfo());
         } catch (Exception e) {
-            log.error("手动同步设备失败:{}", e.getMessage());
+            log.error("手动同步设备失败", e);
             MsgProcessContext.failed(e.getMessage());
         } finally {
-            logMessage(MsgProcessContext.finishAndGet());
+            try {
+                logMessage(MsgProcessContext.finishAndGet());
+            } catch (Exception e) {
+                log.error("记录并推送设备同步消息失败", e);
+            } finally {
+                MsgProcessContext.clear();
+            }
         }
     }
 
+    /**
+     * 根据产出的消息同步设备在线状态：
+     * 设备状态消息（device_online / device_offline），以及厂商以告警形式上报的上下线（54 在线 / 55 离线）。
+     */
     private void postProcess(ProcessInfo info) {
-        List<Message> msgList = info.getMsgList();
-        msgList = msgList.stream().filter(Objects::nonNull).collect(Collectors.toList());
+        List<Message> msgList = info.getMsgList().stream().filter(Objects::nonNull).collect(Collectors.toList());
+        if (msgList.isEmpty()) {
+            return;
+        }
+        if (info.getDevice() == null && msgList.get(0).getDevice() != null
+                && msgList.get(0).getDevice().getDeviceId() > 0) {
+            info.setDevice(deviceService.selectZaSysDeviceById(msgList.get(0).getDevice().getDeviceId()));
+        }
 
-        if (CollUtil.isNotEmpty(msgList)) {
-            // 设备设备信息
-            if (info.getDevice() == null) {
-                info.setDevice(deviceService.selectZaSysDeviceById(msgList.get(0).getDevice().getDeviceId()));
-            }
-
-            msgList.forEach(msg -> {
-                if (msg.getPayload() instanceof AlarmPayload) {
-                    AlarmPayload payload = (AlarmPayload) msg.getPayload();
-                    ZaSysDevice device = info.getDevice();
-                    // 设备离线
-                    if (StrUtil.equals(payload.getCode(), "55") && StrUtil.equals(device.getOnline(), "1")) {
-                        device.setOnline("0");
-                        deviceService.updateZaSysDevice(device);
-                        log.info("设备离线告警-同步设备状态为离线!");
-                    }
-
-                    // 设备在线
-                    if (StrUtil.equals(payload.getCode(), "54") && StrUtil.equals(device.getOnline(), "0")) {
-                        device.setOnline("1");
-                        deviceService.updateZaSysDevice(device);
-                        log.info("设备在线告警-同步设备状态为在线!");
-                    }
+        for (Message msg : msgList) {
+            String online = null;
+            if (msg.getPayload() instanceof DeviceStatePayload) {
+                online = ((DeviceStatePayload) msg.getPayload()).getOnline();
+            } else if (msg.getPayload() instanceof AlarmPayload) {
+                String code = ((AlarmPayload) msg.getPayload()).getCode();
+                if (StrUtil.equals(code, "55")) {
+                    online = DeviceStatePayload.OFFLINE;
+                } else if (StrUtil.equals(code, "54")) {
+                    online = DeviceStatePayload.ONLINE;
                 }
-            });
+            }
+            if (online == null) {
+                continue;
+            }
+            // 一次处置可能涉及多台设备（网关 + 子设备），状态要落到消息自己的设备上
+            ZaSysDevice device = info.getDevice();
+            if (msg.getDevice() != null && msg.getDevice().getDeviceId() > 0
+                    && (device == null || !Objects.equals(device.getId(), msg.getDevice().getDeviceId()))) {
+                device = deviceService.selectZaSysDeviceById(msg.getDevice().getDeviceId());
+            }
+            if (device == null || StrUtil.equals(device.getOnline(), online)) {
+                continue;
+            }
+            device.setOnline(online);
+            deviceService.updateZaSysDevice(device);
+            log.info("设备({})状态同步为{}", device.getCode(), DeviceStatePayload.ONLINE.equals(online) ? "在线" : "离线");
         }
     }
 

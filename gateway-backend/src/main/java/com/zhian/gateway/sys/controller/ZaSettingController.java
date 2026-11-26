@@ -3,6 +3,8 @@ package com.zhian.gateway.sys.controller;
 import com.zhian.gateway.common.core.controller.BaseController;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.utils.StringUtils;
+import com.zhian.gateway.core.delivery.MessageDeliveryService;
+import com.zhian.gateway.core.message.GatewayIdentity;
 import com.zhian.gateway.system.domain.SysConfig;
 import com.zhian.gateway.system.service.ISysConfigService;
 import io.swagger.annotations.Api;
@@ -44,6 +46,9 @@ public class ZaSettingController extends BaseController {
         DEFAULTS.put("gateway.plugin.health.recovery.threshold", new String[]{"2", "插件恢复连续成功阈值"});
         DEFAULTS.put("gateway.plugin.restart.maxAttempts", new String[]{"3", "插件单次异常最大自动重启次数"});
         DEFAULTS.put("gateway.device.autosync",   new String[]{"false", "新设备自动同步上级平台"});
+        DEFAULTS.put(MessageDeliveryService.KEY_RETRY_ENABLED, new String[]{"true", "推送失败自动重试"});
+        DEFAULTS.put(MessageDeliveryService.KEY_RETRY_MAX, new String[]{
+                String.valueOf(MessageDeliveryService.DEFAULT_RETRY_MAX), "推送失败最大自动重试次数"});
     }
 
     @Autowired
@@ -70,6 +75,8 @@ public class ZaSettingController extends BaseController {
             }
             upsert(e.getKey(), e.getValue(), DEFAULTS.get(e.getKey())[1]);
         }
+        // 网关编码写在每条统一消息里，保存后立即生效
+        GatewayIdentity.refresh();
         return success();
     }
 

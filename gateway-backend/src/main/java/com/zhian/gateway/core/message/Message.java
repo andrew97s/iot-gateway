@@ -18,7 +18,9 @@ public class Message {
     private String id;
 
     /**
-     * 消息类型: device 设备消息 、 alarm 告警消息 、 telemetry 监测消息 、 control 反控消息
+     * 消息类型，取值见 {@link com.zhian.gateway.consts.MessageConstants}：
+     * alarm 告警、telemetry 监测数据、device_add / device_upd / device_del 设备档案、
+     * device_online / device_offline 设备状态、control 反控记录、event 未归类的原始事件
      */
     private String type;
 

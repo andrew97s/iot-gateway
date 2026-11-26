@@ -37,6 +37,26 @@ public interface IZaSysMessageService  extends IService<ZaSysMessage>
     ZaSysMessage log(ProcessInfo info);
 
     /**
+     * 回写一次推送的结果：逐上级写推送记录，并按各上级最近一次结果更新消息的推送状态。
+     *
+     * @param retry 是否为重推（人工或自动）；重推会累加重试次数
+     * @return 更新后的推送状态 sent / failed；消息已不存在或没有结果时返回 null
+     */
+    String recordPushResults(Long messageId,
+                             List<com.zhian.gateway.third.gw.MessageSyncHandler.UpstreamPushResult> results,
+                             boolean retry);
+
+    /**
+     * 最近一次推送失败的上级通道编码
+     */
+    List<String> failedUpstreamCodes(Long messageId);
+
+    /**
+     * 启动恢复用：最近的推送失败消息（pending=false）或尚未推送的消息（pending=true），按主键倒序
+     */
+    List<ZaSysMessage> selectRecoverCandidates(boolean pending, int limit);
+
+    /**
      * 查询接入消息
      *
      * @param id 接入消息主键

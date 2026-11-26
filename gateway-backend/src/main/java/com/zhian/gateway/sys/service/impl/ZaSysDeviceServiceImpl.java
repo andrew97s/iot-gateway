@@ -10,6 +10,9 @@ import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.common.utils.bean.BeanValidators;
 import com.zhian.gateway.common.utils.spring.SpringUtils;
 import com.zhian.gateway.common.utils.uuid.SnowflakeIdWorker;
+import com.zhian.gateway.consts.MessageConstants;
+import com.zhian.gateway.core.delivery.MessageDeliveryService;
+import com.zhian.gateway.core.message.builder.MessageBuilder;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysType;
 import com.zhian.gateway.sys.mapper.ZaSysDeviceMapper;
@@ -205,47 +208,37 @@ public class ZaSysDeviceServiceImpl extends ServiceImpl<ZaSysDeviceMapper, ZaSys
      */
     @Override
     public void pushDevice() {
-        new Thread(() -> {
+        Thread worker = new Thread(() -> {
+            final int pageSize = 10;
             int page = 1;
-            MqMessage mqMessage = new MqMessage();
-            mqMessage.setEvent(MqMessage.EVENT_DEVICE);
-            mqMessage.setTime(new Date());
-
-            MqMessage.Facility facility = new MqMessage.Facility();
-
-            ThirdHandler gatewayHandler = SpringUtils.getBean("messageSyncHandler");
-            while (true) {
-                PageHelper.startPage(page, 10);
-                List<ZaSysDevice> list = zaSysDeviceMapper.selectZaSysDeviceList(new ZaSysDevice());
-                for (ZaSysDevice device : list) {
-
-                    facility.setWireless(device.getWireless().equals("Y"));
-                    facility.setType(device.getType());
-                    facility.setCode(device.getCode());
-                    facility.setName(device.getName());
-                    facility.setNet(device.getNet());
-
-                    ThirdHandler thirdHandler = ThirdApplicationRunner.getHandler(device.getPfCode());
-                    mqMessage.setDeviceId(device.getId());
-                    mqMessage.setFacility(facility);
-                    mqMessage.setMsgData(null);
-                    mqMessage.setProtocol(thirdHandler.getProtocol());
-                    mqMessage.setUuid(SnowflakeIdWorker.getInstance().nextStringId());
-                    gatewayHandler.processMsg(mqMessage);
-                }
-
-                if (list == null || list.size() < 100) {
-                    break;
-                }
-                page++;
-                try {
-
+            MessageDeliveryService delivery = SpringUtils.getBean(MessageDeliveryService.class);
+            try {
+                while (true) {
+                    PageHelper.startPage(page, pageSize);
+                    List<ZaSysDevice> list = zaSysDeviceMapper.selectZaSysDeviceList(new ZaSysDevice());
+                    if (list == null || list.isEmpty()) {
+                        break;
+                    }
+                    for (ZaSysDevice device : list) {
+                        // 走统一投递：落库、异步推送、失败自动重试
+                        delivery.submitStandalone(
+                                MessageBuilder.buildDevice(device, MessageConstants.MSG_TYPE_DEVICE_ADD, "全量同步设备档案"),
+                                null);
+                    }
+                    if (list.size() < pageSize) {
+                        break;
+                    }
+                    page++;
                     Thread.sleep(1000L * 3);
-                } catch (InterruptedException e) {
-                    e.printStackTrace();
                 }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (Exception e) {
+                log.error("全量同步设备档案失败", e);
             }
-        }).start();
+        }, "device-full-sync");
+        worker.setDaemon(true);
+        worker.start();
     }
 
     @Override
@@ -271,29 +264,10 @@ public class ZaSysDeviceServiceImpl extends ServiceImpl<ZaSysDeviceMapper, ZaSys
         String cacheKey = (device.getNet() == null ? "" : device.getNet() + "_") + code;
         cache.deleteCacheMapValue(CACHE_NAME, cacheKey);
 
-        // 通过 MessageSyncHandler 推送设备状态变更事件
+        // 推送设备状态消息（device_online / device_offline）
         try {
-            MqMessage mqMessage = new MqMessage();
-            mqMessage.setEvent(MqMessage.EVENT_DEVICE);
-            mqMessage.setTime(new java.util.Date());
-            mqMessage.setDeviceId(device.getId());
-
-            MqMessage.Facility facility = new MqMessage.Facility();
-            facility.setCode(device.getCode());
-            facility.setName(device.getName());
-            facility.setType(device.getType());
-            facility.setNet(device.getNet());
-            facility.setWireless("Y".equals(device.getWireless()));
-            mqMessage.setFacility(facility);
-
-            // 把在线状态放到 msgData
-            Map<String, Object> data = new HashMap<>();
-            data.put("online", online);
-//            mqMessage.setMsgData(data);
-            mqMessage.setUuid(SnowflakeIdWorker.getInstance().nextStringId());
-
-            ThirdHandler gatewayHandler = SpringUtils.getBean("messageSyncHandler");
-            gatewayHandler.processMsg(mqMessage);
+            SpringUtils.getBean(MessageDeliveryService.class).submitStandalone(
+                    MessageBuilder.buildDeviceState(device, onlineVal, "设备在线状态变更"), null);
         } catch (Exception e) {
             log.error("推送设备在线状态变更事件失败: code={}, online={}", code, online, e);
         }

@@ -64,9 +64,16 @@ public class ZaSysMessageServiceImpl extends ServiceImpl<ZaSysMessageMapper, ZaS
         return zaSysMessage;
     }
 
+    /**
+     * 记录一次消息处置：原始报文 + 统一消息。
+     * 推送是异步的，这里通常还没有推送结果（send_status 为空 = 待同步），
+     * 结果出来后由 {@link #recordPushResults} 回写；info 里已带推送结果时一并记录。
+     */
     @Override
     public ZaSysMessage log(ProcessInfo info) {
         ZaSysDevice device = info.getDevice();
+        List<Message> msgList = info.getMsgList();
+        Message first = msgList == null || msgList.isEmpty() ? null : msgList.get(0);
 
         ZaSysMessage message = new ZaSysMessage();
         message.setId(SnowflakeIdWorker.getInstance().nextId());
@@ -74,16 +81,27 @@ public class ZaSysMessageServiceImpl extends ServiceImpl<ZaSysMessageMapper, ZaS
         message.setContent(info.getContent());
         message.setUnifiedContent(info.getUnifiedContent());
         message.setType(info.getType());
-        message.setDeviceId(device.getId());
-        message.setDeviceCode(device.getCode());
+        if (device != null) {
+            message.setDeviceId(device.getId());
+            message.setDeviceCode(device.getCode());
+            message.setPfCode(device.getPfCode());
+        } else if (first != null && first.getDevice() != null) {
+            // 设备档案查不到时，用统一消息里的设备信息兜底，日志仍可按设备检索
+            if (first.getDevice().getDeviceId() > 0) {
+                message.setDeviceId(first.getDevice().getDeviceId());
+            }
+            message.setDeviceCode(first.getDevice().getCode());
+        }
+        if (StringUtils.isEmpty(message.getPfCode()) && info.getPlatform() != null) {
+            message.setPfCode(info.getPlatform().getCode());
+        }
         message.setHandleStatus(info.getHandleStatus());
         message.setHandleResult(info.getHandleResult());
-        message.setPfCode(device.getPfCode());
         if (info.getStartTime() != null && info.getEndTime() != null) {
             message.setCostTime(info.getEndTime().getTime() - info.getStartTime().getTime());
         }
-        if (info.getMsgList() != null && !info.getMsgList().isEmpty()) {
-            String types = info.getMsgList().stream().map(Message::getType).collect(Collectors.joining(","));
+        if (first != null) {
+            String types = msgList.stream().filter(Objects::nonNull).map(Message::getType).collect(Collectors.joining(","));
             message.setType(types);
         }
 
@@ -102,6 +120,36 @@ public class ZaSysMessageServiceImpl extends ServiceImpl<ZaSysMessageMapper, ZaS
             }
         }
         return message;
+    }
+
+    @Override
+    public String recordPushResults(Long messageId, List<MessageSyncHandler.UpstreamPushResult> results, boolean retry) {
+        if (messageId == null || results == null || results.isEmpty()) {
+            return null;
+        }
+        for (MessageSyncHandler.UpstreamPushResult r : results) {
+            insertPushLog(messageId, r);
+        }
+        ZaSysMessage update = new ZaSysMessage();
+        update.setId(messageId);
+        update.setSendStatus(latestChannelsAllSuccess(messageId)
+                ? ZaSysMessage.SEND_STATUS_SENT : ZaSysMessage.SEND_STATUS_FAILED);
+        if (retry) {
+            ZaSysMessage current = zaSysMessageMapper.selectZaSysMessageById(messageId);
+            if (current == null) {
+                // 消息已被清理
+                return null;
+            }
+            update.setRetryCount((current.getRetryCount() == null ? 0 : current.getRetryCount()) + 1);
+            update.setRetryTime(new Date());
+        }
+        zaSysMessageMapper.updateZaSysMessage(update);
+        return update.getSendStatus();
+    }
+
+    @Override
+    public List<ZaSysMessage> selectRecoverCandidates(boolean pending, int limit) {
+        return zaSysMessageMapper.selectRecoverCandidates(pending, limit);
     }
 
     private void insertPushLog(Long messageId, MessageSyncHandler.UpstreamPushResult r) {
@@ -271,9 +319,9 @@ public class ZaSysMessageServiceImpl extends ServiceImpl<ZaSysMessageMapper, ZaS
             codes.addAll(failedUpstreamCodes(id));
         }
         MessageSyncHandler messageSyncHandler = SpringUtils.getBean("gatewayHandler", MessageSyncHandler.class);
-        List<MessageSyncHandler.UpstreamPushResult> results = codes.isEmpty()
-                ? messageSyncHandler.pushToUpstreams(payload)
-                : messageSyncHandler.pushToUpstreams(payload, codes);
+        // 人工重推：忽略通道熔断状态，立即尝试一次
+        List<MessageSyncHandler.UpstreamPushResult> results = new ArrayList<>(
+                messageSyncHandler.pushToUpstreams(payload, codes, true));
 
         if (results.isEmpty()) {
             MessageSyncHandler.UpstreamPushResult none = new MessageSyncHandler.UpstreamPushResult();
@@ -282,29 +330,17 @@ public class ZaSysMessageServiceImpl extends ServiceImpl<ZaSysMessageMapper, ZaS
             none.setTarget("未配置上级平台");
             none.setSuccess(false);
             none.setError(codes.isEmpty() ? "未配置任何启用的上级平台" : "所选通道不存在或未启用");
-            insertPushLog(id, none);
             results.add(none);
-        } else {
-            for (MessageSyncHandler.UpstreamPushResult r : results) {
-                insertPushLog(id, r);
-            }
         }
+        String sendStatus = recordPushResults(id, results, true);
 
         boolean attemptOk = results.stream().allMatch(MessageSyncHandler.UpstreamPushResult::isSuccess);
-        boolean allChannelsOk = latestChannelsAllSuccess(id);
-        ZaSysMessage update = new ZaSysMessage();
-        update.setId(id);
-        update.setSendStatus(allChannelsOk ? ZaSysMessage.SEND_STATUS_SENT : ZaSysMessage.SEND_STATUS_FAILED);
-        update.setRetryCount((msg.getRetryCount() == null ? 0 : msg.getRetryCount()) + 1);
-        update.setRetryTime(new Date());
-        zaSysMessageMapper.updateZaSysMessage(update);
-
         String error = results.stream()
                 .filter(r -> !r.isSuccess())
                 .map(r -> (r.getUpstreamName() == null ? "通道" : r.getUpstreamName()) + "：" + (r.getError() == null ? "失败" : r.getError()))
                 .collect(Collectors.joining("；"));
         detail.put("success", attemptOk);
-        detail.put("sendStatus", update.getSendStatus());
+        detail.put("sendStatus", sendStatus);
         detail.put("error", attemptOk ? "" : error);
         return detail;
     }
@@ -312,7 +348,8 @@ public class ZaSysMessageServiceImpl extends ServiceImpl<ZaSysMessageMapper, ZaS
     /**
      * 最近一次推送失败的上级通道编码。日志里只存了平台名称，按名称回查编码。
      */
-    private List<String> failedUpstreamCodes(Long messageId) {
+    @Override
+    public List<String> failedUpstreamCodes(Long messageId) {
         List<ZaSysMessageLog> logs = pushLogMapper.selectByMessageId(messageId);
         Map<String, ZaSysMessageLog> latest = new LinkedHashMap<>();
         for (ZaSysMessageLog logItem : logs) {
@@ -341,13 +378,34 @@ public class ZaSysMessageServiceImpl extends ServiceImpl<ZaSysMessageMapper, ZaS
         return codes;
     }
 
+    /**
+     * 每个上级通道最近一次推送是否都成功。
+     * 只看当前仍启用的上级：通道被停用、删除或改名后，它留下的失败记录不应让消息永远停在“失败”。
+     */
     private boolean latestChannelsAllSuccess(Long messageId) {
         List<ZaSysMessageLog> logs = pushLogMapper.selectByMessageId(messageId);
         Map<String, ZaSysMessageLog> latest = new LinkedHashMap<>();
         for (ZaSysMessageLog logItem : logs) {
             latest.putIfAbsent(channelName(logItem.getTarget()), logItem);
         }
-        return !latest.isEmpty() && latest.values().stream().allMatch(l -> ZaSysMessageLog.STATUS_SUCCESS.equals(l.getStatus()));
+        if (latest.isEmpty()) {
+            return false;
+        }
+        Set<String> activeNames = new HashSet<>();
+        try {
+            MessageSyncHandler handler = SpringUtils.getBean("gatewayHandler", MessageSyncHandler.class);
+            for (Map<String, Object> item : handler.upstreamRuntimeStatus()) {
+                if (item.get("name") != null) {
+                    activeNames.add(String.valueOf(item.get("name")));
+                }
+            }
+        } catch (Exception e) {
+            log.debug("读取上级通道状态失败，按全部推送记录判断: {}", e.getMessage());
+        }
+        boolean anyActive = latest.keySet().stream().anyMatch(activeNames::contains);
+        return latest.entrySet().stream()
+                .filter(e -> !anyActive || activeNames.contains(e.getKey()))
+                .allMatch(e -> ZaSysMessageLog.STATUS_SUCCESS.equals(e.getValue().getStatus()));
     }
 
     private static String channelName(String target) {

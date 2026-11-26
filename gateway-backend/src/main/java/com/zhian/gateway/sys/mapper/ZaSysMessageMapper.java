@@ -54,6 +54,13 @@ public interface ZaSysMessageMapper extends BaseMapper<ZaSysMessage>
                                          @Param("limit") int limit);
 
     /**
+     * 启动恢复用：最近的推送失败消息（pending=false）或尚未推送的消息（pending=true），按主键倒序。
+     * 只取恢复投递需要的列，不含原始报文。
+     */
+    List<ZaSysMessage> selectRecoverCandidates(@Param("pending") boolean pending,
+                                               @Param("limit") int limit);
+
+    /**
      * 新增接入消息
      * 
      * @param zaSysMessage 接入消息

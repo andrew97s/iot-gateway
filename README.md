@@ -29,11 +29,44 @@
 
 ## 统一消息格式（同步上级平台）
 
-消息类型四种：`device`（设备增删改查事件）、`alarm`（标准告警：类型/时间/设备/状态 发生 occur / 撤销 cancel + 原因）、`monitor`（标准监测：类型/单位/值/时间）、`control`（上级平台反控指令）。
+所有插件、所有协议对上级平台只输出一种信封（`core.message.Message`），一次推送就是一个 JSON 对象：
 
-- 各插件产出的原始事件在同步边界由 `UnifiedMessageConverter` 统一转换：厂商告警码/设备类型/监测项经三张类型配置表的**插件别名映射**解析为标准类型。
-- 信封含全局唯一 `messageId`，上级平台按其去重实现**幂等**；推送失败自动标记 `failed` 并支持重推（保持原 messageId），保证**可靠性**。
-- 消息日志同时记录**原始报文**（`content`）与**转换后统一消息**（`unified_content`），以及每个上级平台的逐条同步结果（推送记录）。
+```json
+{
+  "id": "1861234567890123456",
+  "type": "alarm",
+  "gatewayCode": "GW-0001",
+  "timestamp": 1795680000000,
+  "version": "1.0",
+  "device": { "deviceId": 12, "code": "DEV-12", "name": "一层烟感", "typeCode": "smoke", "net": "N1", "online": "1" },
+  "payload": { "code": "fire", "name": "火警", "state": "active", "desc": "一层烟感报警", "timestamp": 1795680000000 }
+}
+```
+
+| `type` | 含义 | `payload` 主要字段 |
+|--------|------|--------------------|
+| `alarm` | 设备告警 | `type` `code` `name` `state`（`active` 产生 / `recovered` 恢复）`desc` `picUrl` `timestamp` |
+| `telemetry` | 业务监测数据 | `telemetries[]`：`channel` `code` `name` `value` `unit` `thresholdLow` `thresholdHigh` `timestamp` |
+| `device_add` / `device_upd` / `device_del` | 设备档案新增 / 变更 / 删除 | `action` `deviceId` `code` `name` `typeCode` `net` `online` `ip` `reason` |
+| `device_online` / `device_offline` | 设备上线 / 离线 | `online`（`1` / `0`）`reason` `timestamp` |
+| `event` | 尚未归类的厂商事件，原样透传 | `event` `raw` |
+| `control` | 反控记录（仅网关留痕，不向上级推送） | `commandId` `cmd` `params` `result`（`success` / `failed`）`code` `msg` `data` `timestamp` |
+
+- **屏蔽差异**：厂商告警码 / 设备类型 / 监测项经三张类型配置表的插件别名映射解析为标准类型；仍走旧 `MqMessage` 的插件在出口由 `LegacyMessageAdapter` 转成同一信封。
+- **网关标识**：`gatewayCode` 取自「系统配置 → 网关编码」（`gateway.code`），保存后立即生效。
+- **可靠投递**（`core.delivery.MessageDeliveryService`）：消息先写入消息日志，再由独立线程按接收顺序推送，接入线程不等待上级平台；
+  推送失败按 30 秒起逐次加倍（上限 30 分钟）自动重试，只补推失败的上级平台，默认最多 5 次
+  （`gateway.sync.retry.enabled` / `gateway.sync.retry.max`）；重试保持原 `id`，上级按 `id` 去重即可幂等。重启后会补推最近未完成的消息。
+- **推送通道**：HTTP 需返回 2xx 才算成功，并带超时（默认 10 秒）；某个上级连续失败 5 次后暂停 30 秒，不拖累其它上级；断开的 MQ / Redis 连接自动重连。
+- **反控**：`POST /api/device/control` 每条指令都有 `commandId`，返回体与消息日志中都记录设备的真实执行结果。
+- 消息日志同时记录**原始报文**（`content`）与**统一消息**（`unified_content`），以及每个上级平台的逐条同步结果（推送记录）。
+
+### 后端单元测试
+
+```bash
+cd gateway-backend
+mvn test   # 消息格式契约、HTTP 推送、通道熔断、投递与重试、消息摘要
+```
 
 > 菜单由后端 `sys_menu` 动态下发，新增页面后需执行 `docs/sql/gateway_menu_upgrade.sql` 注册菜单。
 

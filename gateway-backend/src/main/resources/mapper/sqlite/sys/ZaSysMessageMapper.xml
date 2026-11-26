@@ -69,6 +69,21 @@
         limit #{limit}
     </select>
 
+    <!-- 启动恢复：最近的推送失败 / 尚未推送的上行消息 -->
+    <select id="selectRecoverCandidates" resultMap="ZaSysMessageResult">
+        select t.id, t.type, t.unified_content, t.send_status, t.retry_count, t.retry_time, t.create_time
+        from za_sys_message t
+        where t.type != 'control'
+          and t.unified_content is not null
+          and t.unified_content != ''
+        <choose>
+            <when test="pending">and (t.send_status is null or t.send_status = '')</when>
+            <otherwise>and t.send_status = 'failed'</otherwise>
+        </choose>
+        order by t.id desc
+        limit #{limit}
+    </select>
+
     <select id="selectZaSysMessageById" parameterType="Long" resultMap="ZaSysMessageResult">
         <include refid="selectZaSysMessageVo"/>
         where t.id = #{id}

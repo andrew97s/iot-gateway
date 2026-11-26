@@ -130,6 +130,14 @@
                         <el-input-number v-model="coreNumbers.maxRestarts" :max="20" :min="0" />
                         <div class="gw-muted gw-small">重启按 10 / 20 / 40 秒指数退避，0 表示不重启</div>
                       </el-form-item>
+                      <el-form-item label="推送失败自动重试">
+                        <el-switch v-model="coreSwitches.syncRetry" />
+                        <div class="gw-muted gw-small">上级平台推送失败后按 30 秒起逐次加倍的间隔自动补推，只补推失败的平台</div>
+                      </el-form-item>
+                      <el-form-item label="最大自动重试次数">
+                        <el-input-number v-model="coreNumbers.syncRetryMax" :max="20" :min="0" />
+                        <div class="gw-muted gw-small">超过次数后保持“同步失败”，可在消息管理中手工重推</div>
+                      </el-form-item>
                       <el-form-item label="新设备自动同步上级平台">
                         <el-switch v-model="coreSwitches.autosync" />
                         <div class="gw-muted gw-small">关闭时需在设备管理中手工指定同步</div>
@@ -179,8 +187,13 @@
                   <el-table-column align="center" label="通道状态" width="100">
                     <template #default="scope">
                       <span class="gw-badge off" v-if="scope.row.status !== '1'">已停用</span>
-                      <span class="gw-badge" :class="upstreamAliveMap[scope.row.code] ? 'ok' : 'err'" v-else>
-                        {{ upstreamAliveMap[scope.row.code] ? '在线' : '断开' }}
+                      <span
+                        class="gw-badge"
+                        :class="upstreamAliveMap[scope.row.code] ? 'ok' : 'err'"
+                        :title="upstreamStatusTip(scope.row.code)"
+                        v-else
+                      >
+                        {{ upstreamStatusText(scope.row.code) }}
                       </span>
                     </template>
                   </el-table-column>
@@ -217,9 +230,14 @@
               </div>
               <div class="gw-card-body" style="border-top: 1px solid #f1f5f9">
                 <span class="gw-muted gw-small">
-                  支持同时对接多个上级平台；推送方式支持 HTTP/HTTPS 直推、Redis 队列、RabbitMQ 消息队列。 消息按统一格式（含全局唯一
-                  messageId，上级按其去重保证幂等）推送，失败自动标记并支持重推；配置保存后热生效。
+                  支持同时对接多个上级平台；推送方式支持 HTTP/HTTPS 直推、Redis 队列、RabbitMQ 消息队列。 所有消息使用同一种格式（含全局唯一
+                  id，上级按其去重保证幂等）；推送失败会自动重试，也可在消息管理中手工重推；配置保存后热生效。
                 </span>
+                <div class="gw-muted gw-small" v-if="deliveryStatus">
+                  当前排队待推送 {{ deliveryStatus.queued }} 条，等待自动重试 {{ deliveryStatus.retryPending }} 条{{
+                    deliveryStatus.retryEnabled ? `（最多重试 ${deliveryStatus.retryMax} 次）` : '（自动重试已关闭）'
+                  }}
+                </div>
               </div>
             </div>
 
@@ -310,6 +328,10 @@
               type="textarea"
             />
           </el-form-item>
+          <el-form-item label="请求超时（秒）">
+            <el-input-number v-model="upstreamCfg.timeout" controls-position="right" :max="120" :min="1" />
+            <div class="gw-muted gw-small">上级平台需返回 2xx 才算推送成功；超时或其它状态码按失败处理并自动重试</div>
+          </el-form-item>
         </template>
 
         <template v-if="upstreamForm.pushType === 'mq'">
@@ -388,6 +410,10 @@
               </el-form-item>
             </el-col>
           </el-row>
+          <el-form-item label="队列名">
+            <el-input v-model="upstreamCfg.redisQueue" placeholder="默认 GATEWAY_QUEUE" />
+            <div class="gw-muted gw-small">消息以 LPUSH 写入该列表；未设置密码的 Redis 密码留空即可</div>
+          </el-form-item>
         </template>
 
         <el-form-item label="启用">
@@ -430,7 +456,7 @@
 
 <script setup name="GatewaySettings">
 import { getCoreParams, saveCoreParams, listNetworkInterfaces, getNetworkConfig, saveNetworkConfig } from '@/api/sys/setting'
-import { selectUpstream, addUpstream, updateUpstream, delUpstream, testUpstream, getUpstreamStatus } from '@/api/sys/upstream'
+import { selectUpstream, addUpstream, updateUpstream, delUpstream, testUpstream, getUpstreamStatus, getDeliveryStatus } from '@/api/sys/upstream'
 import { listCascade, addCascade, updateCascade, delCascade } from '@/api/sys/cascade'
 
 const { proxy } = getCurrentInstance()
@@ -545,9 +571,10 @@ const coreNumbers = reactive({
   healthTimeout: 3,
   failureThreshold: 3,
   recoveryThreshold: 2,
-  maxRestarts: 3
+  maxRestarts: 3,
+  syncRetryMax: 5
 })
-const coreSwitches = reactive({ autorestart: true, autosync: false })
+const coreSwitches = reactive({ autorestart: true, autosync: false, syncRetry: true })
 
 async function loadCore() {
   coreLoading.value = true
@@ -564,6 +591,9 @@ async function loadCore() {
     coreNumbers.maxRestarts = Number(coreForm['gateway.plugin.restart.maxAttempts'] || 3)
     coreSwitches.autorestart = String(coreForm['gateway.plugin.autorestart']) !== 'false'
     coreSwitches.autosync = String(coreForm['gateway.device.autosync']) === 'true'
+    coreSwitches.syncRetry = String(coreForm['gateway.sync.retry.enabled']) !== 'false'
+    const retryMax = Number(coreForm['gateway.sync.retry.max'])
+    coreNumbers.syncRetryMax = Number.isFinite(retryMax) && coreForm['gateway.sync.retry.max'] !== '' ? retryMax : 5
   } catch {
     /* 错误提示由请求拦截器统一弹出 */
   } finally {
@@ -587,7 +617,9 @@ async function saveCore() {
       'gateway.plugin.health.failure.threshold': String(coreNumbers.failureThreshold),
       'gateway.plugin.health.recovery.threshold': String(coreNumbers.recoveryThreshold),
       'gateway.plugin.restart.maxAttempts': String(coreNumbers.maxRestarts),
-      'gateway.device.autosync': String(coreSwitches.autosync)
+      'gateway.device.autosync': String(coreSwitches.autosync),
+      'gateway.sync.retry.enabled': String(coreSwitches.syncRetry),
+      'gateway.sync.retry.max': String(coreNumbers.syncRetryMax ?? 5)
     })
     proxy.$modal.msgSuccess('核心参数已保存')
   } catch (e) {
@@ -601,6 +633,10 @@ async function saveCore() {
 const upstreamLoading = ref(false)
 const upstreamList = ref([])
 const upstreamAliveMap = ref({})
+/** 各通道运行时详情：是否暂停、连续失败次数、最近一次失败原因 */
+const upstreamRuntimeMap = ref({})
+/** 投递队列概况：排队数、待重试数 */
+const deliveryStatus = ref(null)
 const upstreamOpen = ref(false)
 const upstreamSaving = ref(false)
 const upstreamTesting = ref(false)
@@ -623,6 +659,25 @@ function parseCfg(row) {
   }
 }
 
+/** 通道状态文字：连续失败触发保护后显示“暂停中”，其余沿用在线/断开 */
+function upstreamStatusText(code) {
+  if (upstreamAliveMap.value[code]) return '在线'
+  const s = upstreamRuntimeMap.value[code]
+  if (s?.paused) return '暂停中'
+  return s?.consecutiveFailures > 0 ? '推送失败' : '断开'
+}
+
+/** 鼠标悬停时给出原因，便于现场排查 */
+function upstreamStatusTip(code) {
+  const s = upstreamRuntimeMap.value[code]
+  if (!s || upstreamAliveMap.value[code]) return ''
+  const parts = []
+  if (s.paused) parts.push('连续失败过多，已暂停推送约 30 秒后自动恢复')
+  if (s.consecutiveFailures > 0) parts.push(`连续失败 ${s.consecutiveFailures} 次`)
+  if (s.lastError) parts.push(`最近失败原因：${s.lastError}`)
+  return parts.join('；')
+}
+
 function upstreamTarget(row) {
   const c = parseCfg(row)
   if (row.pushType === 'url') {
@@ -643,17 +698,22 @@ async function loadUpstream() {
   statusReady.value = false
   upstreamLoading.value = true
   try {
-    const [upRes, statusRes, cascadeRes] = await Promise.all([
+    const [upRes, statusRes, deliveryRes, cascadeRes] = await Promise.all([
       selectUpstream(),
       getUpstreamStatus().catch(() => ({ data: [] })),
+      getDeliveryStatus().catch(() => ({ data: null })),
       listCascade({ pageNum: 1, pageSize: 100 }).catch(() => ({ rows: [] }))
     ])
     upstreamList.value = upRes.data || []
     const aliveMap = {}
+    const runtimeMap = {}
     ;(statusRes.data || []).forEach((s) => {
       aliveMap[s.code] = s.alive
+      runtimeMap[s.code] = s
     })
     upstreamAliveMap.value = aliveMap
+    upstreamRuntimeMap.value = runtimeMap
+    deliveryStatus.value = deliveryRes.data || null
     cascadeList.value = cascadeRes.rows || []
   } catch {
     /* 错误提示由请求拦截器统一弹出 */
@@ -668,7 +728,13 @@ async function loadUpstream() {
 function openUpstreamDialog(row) {
   if (row) {
     upstreamForm.value = { id: row.id, name: row.name, code: row.code, pushType: row.pushType, status: row.status || '1', remark: row.remark }
-    upstreamCfg.value = { vhost: '/', ...parseCfg(row) }
+    const saved = parseCfg(row)
+    upstreamCfg.value = { vhost: '/', ...saved }
+    // Redis 与 RabbitMQ 的队列名默认值不同，表单里分开存，避免切换推送方式时串值
+    if (row.pushType === 'redis') {
+      upstreamCfg.value.redisQueue = saved.queue || ''
+      upstreamCfg.value.queue = 'za_monitor'
+    }
   } else {
     upstreamForm.value = { id: null, name: '', code: '', pushType: 'url', status: '1', remark: '' }
     upstreamCfg.value = {
@@ -692,6 +758,7 @@ function buildUpstreamPayload() {
   let cfg = {}
   if (upstreamForm.value.pushType === 'url') {
     cfg = { pushUrls: c.pushUrls || '' }
+    if (c.timeout) cfg.timeout = Number(c.timeout)
   } else if (upstreamForm.value.pushType === 'mq') {
     cfg = {
       ip: c.ip,
@@ -704,7 +771,8 @@ function buildUpstreamPayload() {
       key: c.key || 'za'
     }
   } else if (upstreamForm.value.pushType === 'redis') {
-    cfg = { ip: c.ip || '127.0.0.1', port: String(c.port || 6379), password: c.password, db: String(c.db || 6) }
+    cfg = { ip: c.ip || '127.0.0.1', port: String(c.port || 6379), password: c.password || '', db: String(c.db || 6) }
+    if ((c.redisQueue || '').trim()) cfg.queue = c.redisQueue.trim()
   }
   return { ...upstreamForm.value, config: JSON.stringify(cfg) }
 }

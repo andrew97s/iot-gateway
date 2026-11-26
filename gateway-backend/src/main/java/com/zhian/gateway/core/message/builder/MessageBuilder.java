@@ -1,6 +1,7 @@
 package com.zhian.gateway.core.message.builder;
 
 import cn.hutool.core.util.StrUtil;
+import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.utils.uuid.SnowflakeIdWorker;
 import com.zhian.gateway.consts.MessageConstants;
 import com.zhian.gateway.core.message.*;
@@ -27,7 +28,9 @@ public class MessageBuilder {
 
         // 设备的增删改查payload
         payload.setAction(action);
-        payload.setDeviceId(device.getId());
+        if (device.getId() != null) {
+            payload.setDeviceId(device.getId());
+        }
         payload.setCode(device.getCode());
         payload.setNet(device.getNet());
         payload.setTypeCode(device.getType());
@@ -40,16 +43,21 @@ public class MessageBuilder {
         return message;
     }
 
+    /**
+     * 设备上下线：独立的 device_online / device_offline 消息，不再借用告警（54/55）表达。
+     * 信封里的 device.online 同步为变化后的状态。
+     */
     public static Message buildDeviceState(ZaSysDevice device, String online, String reason) {
-        Message message = buildBasic(device, MessageConstants.MSG_TYPE_ALARM);
+        boolean isOnline = StrUtil.equals(online, DeviceStatePayload.ONLINE);
+        Message message = buildBasic(
+                device, isOnline ? MessageConstants.MSG_TYPE_DEVICE_ONLINE : MessageConstants.MSG_TYPE_DEVICE_OFFLINE
+        );
+        message.getDevice().setOnline(isOnline ? DeviceStatePayload.ONLINE : DeviceStatePayload.OFFLINE);
 
-        // 告警
-        AlarmPayload payload = new AlarmPayload();
-        payload.setTimestamp(System.currentTimeMillis());
-        payload.setCode(StrUtil.equals(online, "1") ? "54" : "55");
-        payload.setName("设备" + (StrUtil.equals(online, "1") ? "在线" : "离线"));
-        payload.setType(3);
-        payload.setDesc(reason);
+        DeviceStatePayload payload = new DeviceStatePayload();
+        payload.setOnline(isOnline ? DeviceStatePayload.ONLINE : DeviceStatePayload.OFFLINE);
+        payload.setReason(reason);
+        payload.setTimestamp(message.getTimestamp());
         message.setPayload(payload);
 
         return message;
@@ -79,16 +87,45 @@ public class MessageBuilder {
         return message;
     }
 
+    /**
+     * 反控记录：指令 + 实际执行结果。
+     *
+     * @param result 插件执行结果；为 null 视为失败
+     */
     public static Message buildControl(
-            ZaSysDevice device, ControlVo controlVo
+            ZaSysDevice device, ControlVo controlVo, R result
     ) {
         Message message = buildBasic(device, MessageConstants.MSG_TYPE_CONTROL);
         ControlPayload payload = new ControlPayload();
 
-        // 告警
+        payload.setCommandId(controlVo.getEventId());
         payload.setCmd(controlVo.getCommand());
         payload.setParams(controlVo.getValue());
-        payload.setResult("result");
+        boolean success = result != null && result.isSuccess();
+        payload.setResult(success ? ControlPayload.RESULT_SUCCESS : ControlPayload.RESULT_FAILED);
+        if (result != null) {
+            Object code = result.get(R.CODE_TAG);
+            payload.setCode(code instanceof Number ? ((Number) code).intValue() : null);
+            Object msg = result.get(R.MSG_TAG);
+            payload.setMsg(msg == null ? null : String.valueOf(msg));
+            payload.setData(result.get(R.DATA_TAG));
+        } else {
+            payload.setMsg("反控未返回结果");
+        }
+        payload.setTimestamp(message.getTimestamp());
+        message.setPayload(payload);
+
+        return message;
+    }
+
+    /**
+     * 无法归类的厂商事件，原文透传
+     */
+    public static Message buildRaw(ZaSysDevice device, String event, String raw) {
+        Message message = buildBasic(device, MessageConstants.MSG_TYPE_EVENT);
+        RawPayload payload = new RawPayload();
+        payload.setEvent(event);
+        payload.setRaw(raw);
         message.setPayload(payload);
 
         return message;
@@ -153,18 +190,22 @@ public class MessageBuilder {
         message.setId(SnowflakeIdWorker.getInstance().nextStringId());
         message.setType(msgType);
 
-        // TODO 网关ID由设备硬件地址计算出来的一个常量
-        message.setGatewayCode("test_gateway_v2.0");
+        // 网关编码取自系统参数 gateway.code，上级平台据此区分来源网关
+        message.setGatewayCode(GatewayIdentity.code());
         message.setTimestamp(System.currentTimeMillis());
 
-        // 设备信息
+        // 设备信息；设备尚未建档（如反控目标不存在）时保留空设备，保证信封结构不变
         MessageDevice msgDevice = new MessageDevice();
-        msgDevice.setDeviceId(device.getId());
-        msgDevice.setCode(device.getCode());
-        msgDevice.setName(device.getName());
-        msgDevice.setNet(device.getNet());
-        msgDevice.setTypeCode(device.getType());
-        msgDevice.setOnline(device.getOnline());
+        if (device != null) {
+            if (device.getId() != null) {
+                msgDevice.setDeviceId(device.getId());
+            }
+            msgDevice.setCode(device.getCode());
+            msgDevice.setName(device.getName());
+            msgDevice.setNet(device.getNet());
+            msgDevice.setTypeCode(device.getType());
+            msgDevice.setOnline(device.getOnline());
+        }
         message.setDevice(msgDevice);
 
         return message;

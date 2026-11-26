@@ -20,9 +20,10 @@ import com.zhian.gateway.third.ThirdApplicationRunner;
 import com.zhian.gateway.third.ThirdHandler;
 import com.zhian.gateway.third.common.bo.ProcessInfo;
 import com.zhian.gateway.third.gw.MessageSyncHandler;
-import com.zhian.gateway.third.gw.message.UnifiedMessage;
+import com.zhian.gateway.core.message.Message;
+import com.zhian.gateway.core.message.MessageEnvelopes;
+import com.zhian.gateway.core.message.builder.MessageBuilder;
 import com.zhian.gateway.third.vo.ControlVo;
-import com.zhian.gateway.third.vo.MqMessage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -78,15 +79,23 @@ public class DeviceServiceImpl implements IDeviceService {
         if(zaSysDevice == null){
             throw new ServiceException("操作失败,反控设备("+controlVo.getCode()+")不存在!");
         }
+        if(StringUtils.isEmpty(controlVo.getCommand())){
+            throw new ServiceException("操作失败,未指定反控指令!");
+        }
         controlVo.setDevice(zaSysDevice);
+        // 每次反控都有指令ID：调用方未传时由网关生成，用于日志对账和级联结果回查
+        if(StringUtils.isEmpty(controlVo.getEventId())){
+            controlVo.setEventId(SnowflakeIdWorker.getInstance().nextStringId());
+        }
 
-        log.info("device control: {}", controlVo);
+        log.info("device control: commandId={}, device={}, command={}, value={}",
+                controlVo.getEventId(), zaSysDevice.getCode(), controlVo.getCommand(), controlVo.getValue());
         //先判断是否是级联设备
         if(zaSysDevice.getCascadeId() == null || zaSysDevice.getCascadeId().intValue() == 0){
             //非级联设备
             ZaSysPlatform zaSysPlatform = zaSysPlatformService.selectZaSysPlatformByCode(zaSysDevice.getPfCode());
             if(zaSysPlatform == null){
-                return R.error("未找到网关信息");
+                return R.error("未找到设备所属的接入插件");
             }
             ThirdHandler handler = ThirdApplicationRunner.getHandler(zaSysPlatform.getCode());
             if (handler == null) {
@@ -94,11 +103,12 @@ public class DeviceServiceImpl implements IDeviceService {
             }
             return handler.control(controlVo);
         }else{
-            if(StringUtils.isEmpty(controlVo.getEventId())){
-                controlVo.setEventId(SnowflakeIdWorker.getInstance().nextStringId());
-            }
             //级联设备
-            ThirdApplicationRunner.getHandler(CascadeConst.PLATFORM_CODE).control(controlVo);
+            ThirdHandler cascade = ThirdApplicationRunner.getHandler(CascadeConst.PLATFORM_CODE);
+            if (cascade == null) {
+                return R.error("级联插件未运行，无法下发控制");
+            }
+            cascade.control(controlVo);
             try {
                 for (int i = 0; i < 10; i++) {
                     Thread.sleep(300);
@@ -107,8 +117,11 @@ public class DeviceServiceImpl implements IDeviceService {
                         return result;
                     }
                 }
+            }catch (InterruptedException e){
+                Thread.currentThread().interrupt();
+                return R.error("接口无响应");
             }catch (Exception e){
-                e.printStackTrace();
+                log.error("等待级联反控结果失败: commandId={}", controlVo.getEventId(), e);
                 return R.error("接口无响应");
             }
             return R.error("接口超时");
@@ -142,34 +155,23 @@ public class DeviceServiceImpl implements IDeviceService {
                         if(zaSysPlatform == null){
                             log.error("未找到平台 {} 信息", sysDevice.getPfCode());
                         }else {
-
-                            ThirdHandler thirdHandler = ThirdApplicationRunner.getHandler(zaSysPlatform.getCode());
-                            MqMessage.Facility facility = new MqMessage.Facility();
-                            facility.setType(sysDevice.getType());
-                            facility.setCode(sysDevice.getCode());
-                            facility.setName(sysDevice.getName());
-                            facility.setModel(sysDevice.getModel());
-                            facility.setNet(sysDevice.getNet());
-                            facility.setWireless(sysDevice.getWireless() != null && sysDevice.getWireless().equalsIgnoreCase("1"));
-                            facility.setOnLine(sysDevice.getOnline() != null && sysDevice.getOnline().equalsIgnoreCase("1"));
-
-                            String protocol = thirdHandler == null ? "" : thirdHandler.getProtocol();
-                            MqMessage message = MqMessage.createDevice(sysDevice.getId(), protocol, facility, sysDevice.getRemark());
-                            message.setEventType(MqMessage.DEVICE_ADD);
-                            UnifiedMessage unified = gatewayHandler.convert(message);
-                            String json = unified.toJson();
-                            List<MessageSyncHandler.UpstreamPushResult> results = codes.isEmpty()
-                                    ? gatewayHandler.pushToUpstreams(json)
-                                    : gatewayHandler.pushToUpstreams(json, codes);
+                            // 设备档案同步与插件上报的设备消息使用同一种统一信封
+                            Message message = MessageBuilder.buildDevice(
+                                    sysDevice, MessageConstants.MSG_TYPE_DEVICE_ADD, "人工同步设备档案");
+                            String json = MessageEnvelopes.toJson(message);
+                            // 人工操作：忽略通道熔断，立即推送并记录结果
+                            List<MessageSyncHandler.UpstreamPushResult> results =
+                                    gatewayHandler.pushToUpstreams(json, codes, true);
                             ProcessInfo info = new ProcessInfo();
                             Date now = new Date();
                             info.setDevice(sysDevice);
+                            info.setPlatform(zaSysPlatform);
                             info.setStartTime(now);
                             info.setEndTime(now);
                             info.setType(MessageConstants.MSG_TYPE_DEVICE_ADD);
                             info.setContent(json);
                             info.setUnifiedContent(json);
-                            info.setMsgList(Collections.emptyList());
+                            info.setMsgList(Collections.singletonList(message));
                             info.setPushResults(results);
                             messageService.log(info);
                         }

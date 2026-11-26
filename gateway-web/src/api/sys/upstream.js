@@ -26,6 +26,14 @@ export function getUpstreamStatus() {
   })
 }
 
+// 北向投递概况（排队待推送数、等待自动重试数、重试策略）
+export function getDeliveryStatus() {
+  return request({
+    url: '/sys/upstream/delivery',
+    method: 'get'
+  })
+}
+
 // 上级平台详情
 export function getUpstream(id) {
   return request({

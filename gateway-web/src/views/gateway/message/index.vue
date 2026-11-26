@@ -418,7 +418,7 @@ const detailPanels = computed(() => {
   if (isControlType(d.type)) {
     return [
       { key: 'params', label: '控制参数', data: d.content },
-      { key: 'result', label: '控制结果', data: d.unifiedContent }
+      { key: 'result', label: '控制结果（指令 ID 与设备执行结果）', data: d.unifiedContent }
     ]
   }
   return [
