@@ -1,12 +1,12 @@
 package com.zhian.gateway.third.common.util;
 
 import cn.hutool.core.util.StrUtil;
-import com.zhian.gateway.common.constant.Constants;
 import com.zhian.gateway.common.core.cache.Cache;
 import com.zhian.gateway.common.utils.spring.SpringUtils;
 import com.zhian.gateway.consts.MessageConstants;
 import com.zhian.gateway.core.message.MsgProcessContext;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
+import com.zhian.gateway.presence.DevicePresenceService;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
 import com.zhian.gateway.third.common.BasePlatformHandler;
@@ -76,14 +76,6 @@ public class DeviceUtil {
                 device.setModel(syncDevice.getModel());
                 updated = true;
             }
-            // 设备状态
-            if (
-                    syncDevice.getOnline() != null && (device.getOnline() == null ||
-                            !device.getOnline().equalsIgnoreCase(syncDevice.getOnline()))
-            ) {
-                device.setOnline(syncDevice.getOnline());
-                updated = true;
-            }
         } else {
             // 设备为空 - 执行新增设备
             device = new ZaSysDevice();
@@ -97,12 +89,18 @@ public class DeviceUtil {
             device.setIp(syncDevice.getIp());
             device.setRemark(syncDevice.getRemark());
             device.setBizId(syncDevice.getId() + "");
-            device.setOnline(syncDevice.getOnline());
         }
 
-        // 推送设备变化消息
         if (isUpdate && updated) {
             deviceService.updateZaSysDevice(device);
+        } else if (!isUpdate) {
+            log.info("发现新设备({}),推送设备新增消息!" , device.getCode() );
+            deviceService.insertZaSysDevice(device);
+        }
+
+        applyPresence(device, syncDevice);
+
+        if (isUpdate && updated) {
             MsgProcessContext.addMsg(
                     MessageBuilder.buildDevice(
                             device ,
@@ -111,10 +109,7 @@ public class DeviceUtil {
                     )
             );
             log.info("发现设备({})发生变化,推送设备更新消息!" , device.getCode() );
-        }
-        else if (!isUpdate) {
-            log.info("发现新设备({}),推送设备新增消息!" , device.getCode() );
-            deviceService.insertZaSysDevice(device);
+        } else if (!isUpdate) {
             MsgProcessContext.addMsg(
                     MessageBuilder.buildDevice(
                             device ,
@@ -124,26 +119,38 @@ public class DeviceUtil {
             );
         }
 
-        // 主动同步在线设备状态
-        long ct = System.currentTimeMillis();
-        if (StrUtil.equals(device.getOnline(), Constants.YES)) {
-            // 设备在线 - 心跳时间超过1小时
-            Long last = getCommTime(device.getId());
-            if (last != null && last + 3600_000 < ct) {
-                // 上线消息
-                log.info("发现设备心跳恢复事件,主动推送设备在线消息:{}", device.getCode());
-                MsgProcessContext.addMsg(
-                        MessageBuilder.buildDeviceState(
-                                device , "1" , "设备恢复心跳 自动同步为在线"
-                        )
-                );
-            }
-        }
-
-        // 保存通讯时间
+        // 保存通讯时间，供仍在读缓存的插件使用
         setCommTime(device.getId());
 
         return device;
+    }
+
+    /**
+     * 在线状态只走在线事件。普通报文不当成心跳，上报离线也不再直接改库。
+     */
+    private static void applyPresence(ZaSysDevice device, SyncDevice syncDevice) {
+        if (device.getId() == null) {
+            return;
+        }
+        DevicePresenceService presence = SpringUtils.getBean(DevicePresenceService.class);
+        if (syncDevice.getHeartbeat() != null || syncDevice.getReportOffline() != null
+                || syncDevice.getHeartbeatTimeoutSec() != null) {
+            presence.configure(
+                    device.getId(),
+                    syncDevice.getHeartbeat(),
+                    syncDevice.getReportOffline(),
+                    syncDevice.getHeartbeatTimeoutSec()
+            );
+        }
+        if ("0".equals(syncDevice.getOnline())) {
+            presence.explicitOffline(device, "设备上报离线", true);
+        }
+        else if (Boolean.TRUE.equals(syncDevice.getHeartbeat())) {
+            presence.heartbeat(device, "收到心跳");
+        }
+        else {
+            presence.communication(device, "设备通讯");
+        }
     }
 
     /**

@@ -70,10 +70,10 @@
 
     <div class="gw-card">
       <div class="gw-card-body no-pad">
-        <el-table :data="messageList" v-loading="loading">
+        <el-table :data="messageList" max-height="calc(100vh - 280px)" v-loading="loading">
           <el-table-column label="消息ID" show-overflow-tooltip width="170">
             <template #default="{ row }">
-              <span class="gw-mono">{{ row.messageId || row.id }}</span>
+              <span >{{ row.messageId || row.id }}</span>
             </template>
           </el-table-column>
           <el-table-column class-name="gw-cell-wrap" label="类型" min-width="170">
@@ -87,7 +87,7 @@
           </el-table-column>
           <el-table-column label="设备编码" min-width="150" show-overflow-tooltip>
             <template #default="{ row }">
-              <span class="gw-mono" style="font-weight: 600">{{ row.deviceCode || '-' }}</span>
+              <span >{{ row.deviceCode || '-' }}</span>
             </template>
           </el-table-column>
           <el-table-column label="来源插件" min-width="120" show-overflow-tooltip>
@@ -100,12 +100,12 @@
           </el-table-column>
           <el-table-column align="right" label="处理耗时" width="100">
             <template #default="{ row }">
-              <span class="gw-mono" :class="costClass(row.costTime)">{{ costText(row.costTime) }}</span>
+              <span :class="costClass(row.costTime)">{{ costText(row.costTime) }}</span>
             </template>
           </el-table-column>
           <el-table-column align="center" label="时间" width="165">
             <template #default="{ row }">
-              <span class="gw-mono gw-muted">{{ row.createTime }}</span>
+              <span >{{ row.createTime }}</span>
             </template>
           </el-table-column>
           <el-table-column align="center" label="同步状态" width="140">
@@ -155,42 +155,6 @@
       width="960px"
     >
       <div v-loading="detailLoading">
-        <div class="detail-meta">
-          <div class="meta-item wide">
-            <span class="k">消息ID</span>
-            <span class="gw-mono v">{{ detail.messageId || detail.id || '-' }}</span>
-            <el-button icon="DocumentCopy" link type="primary" @click="copyValue(detail.messageId || detail.id, '消息ID')" />
-          </div>
-          <div class="meta-item">
-            <span class="k">类型</span>
-            <span class="gw-tag-group">
-              <span v-for="item in groupMsgTypes(detail.type)" class="gw-tag" :class="msgTypeClass(item.type)" :key="item.type">
-                {{ typeTagText(item) }}
-              </span>
-            </span>
-          </div>
-          <div class="meta-item">
-            <span class="k">设备编码</span>
-            <span class="gw-mono v">{{ detail.deviceCode || '-' }}</span>
-          </div>
-          <div class="meta-item">
-            <span class="k">来源插件</span>
-            <span class="v">{{ platformName(detail.pfCode) }}</span>
-          </div>
-          <div class="meta-item">
-            <span class="k">接入时间</span>
-            <span class="gw-mono v">{{ detail.createTime || '-' }}</span>
-          </div>
-          <div class="meta-item">
-            <span class="k">处理耗时</span>
-            <span class="gw-mono v">{{ costText(detail.costTime) }}</span>
-          </div>
-          <div class="meta-item">
-            <span class="k">同步状态</span>
-            <span class="gw-badge plain" :class="syncClass(detail)">{{ detail.syncLabel || syncFallback(detail) }}</span>
-          </div>
-        </div>
-
         <div class="detail-grid">
           <div v-for="panel in detailPanels" :key="panel.key">
             <div class="detail-label">
@@ -257,7 +221,7 @@
       <p class="retry-hint">
         将 <b>{{ retryTargets.length }}</b> 条消息重推到勾选的上级通道。未勾选的通道保持原结果，不会再次推送。
       </p>
-      <el-table :data="upstreamList" size="small" ref="retryUpstreamRef" @selection-change="(rows) => (retryUpstreams = rows)">
+      <el-table :data="upstreamList" max-height="320" size="small" ref="retryUpstreamRef" @selection-change="(rows) => (retryUpstreams = rows)">
         <el-table-column type="selection" width="48" />
         <el-table-column label="通道" min-width="160" prop="name" show-overflow-tooltip />
         <el-table-column label="编码" min-width="120" prop="code" show-overflow-tooltip />
@@ -400,7 +364,7 @@ async function copyValue(text, label) {
 }
 function shortId(id) {
   const s = String(id || '')
-  if (s.length <= 12) return s
+  if (s.length <= 30) return s
   return s.slice(0, 4) + '…' + s.slice(-4)
 }
 function isControlType(type) {

@@ -17,12 +17,14 @@ import com.zhian.gateway.core.message.Message;
 import com.zhian.gateway.core.message.MessageDevice;
 import com.zhian.gateway.core.message.MsgProcessContext;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
+import com.zhian.gateway.sys.domain.ZaAlarmType;
 import com.zhian.gateway.sys.domain.ZaMonitorType;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysPlatform;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
 import com.zhian.gateway.sys.service.IZaSysErrorService;
 import com.zhian.gateway.sys.service.IZaSysMessageService;
+import com.zhian.gateway.presence.DevicePresenceService;
 import com.zhian.gateway.sys.service.TypeMappingService;
 import com.zhian.gateway.sys.utils.MessageUtil;
 import com.zhian.gateway.third.PluginHealthResult;
@@ -58,59 +60,29 @@ import java.util.stream.Collectors;
 @Slf4j
 @Component
 public abstract class BasePlatformHandler<T> implements ThirdHandler {
-    /**
-     * The Cache.
-     */
     @Autowired
     protected Cache cache;
-    /**
-     * The Gateway handler.
-     */
     @Autowired
     protected MessageSyncHandler messageSyncHandler;
-    /**
-     * 北向投递：记录消息日志并异步推送上级平台（含失败重试）
-     */
     @Autowired
     protected MessageDeliveryService deliveryService;
-    /**
-     * The Cascade handler.
-     */
     @Autowired
     protected CascadeHandler cascadeHandler;
-    /**
-     * The Za sys device service.
-     */
     @Autowired
     protected IZaSysDeviceService deviceService;
-    /**
-     * The Za sys error service.
-     */
     @Autowired
     protected IZaSysErrorService zaSysErrorService;
-    /**
-     * The Za sys message service.
-     */
-    @Autowired
-    protected IZaSysMessageService zaSysMessageService;
-    /**
-     * The Type mapping service.
-     */
     @Autowired
     protected TypeMappingService typeMappingService;
+    @Autowired
+    protected DevicePresenceService devicePresenceService;
     /**
      * 设备在线状态Map，key=设备ID , value=设备最近一次通讯时间
      */
     public ConcurrentHashMap<Long, Long> statusMap = new ConcurrentHashMap<>();
 
-    /**
-     * The Running.
-     */
     public volatile boolean running = false;
 
-    /**
-     * The Platform.
-     */
     protected volatile ZaSysPlatform platform;
     /**
      * 最近一次收到厂商消息的时间，仅用于健康状态说明。
@@ -160,20 +132,6 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
 
     }
 
-
-    /**
-     * 检查设备状态, 子类通过{@link DeviceUtil#syncDevice(SyncDevice)}方法同步设备在线状态&通讯时间
-     * 1. 设备离线触发场景
-     * 1.1 设备本身触发离线告警
-     * 1.2 设备心跳超时
-     * 2. 设备在线触发场景
-     * 1.1 设备本身回调在线消息事件
-     * 1.2 设备心跳消息
-     */
-    protected void checkDeviceStatus() {
-
-    }
-
     /**
      * 同步所有设备状态
      *
@@ -181,31 +139,6 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
      */
     public DeviceSyncInfo syncDeviceStatus() {
         return DeviceSyncInfo.success(0);
-    }
-
-    /**
-     * 推送消息（兼容还在使用旧事件模型 MqMessage 的插件）。
-     * 在这里转成统一消息信封：处于一次消息处置过程中时并入本次处置，由基类统一记录和推送；
-     * 否则（定时同步、接口回调等）单独提交。上级平台看到的格式与新插件完全一致。
-     *
-     * @param message the message
-     */
-    public void consumeMsg(MqMessage message) {
-        if (message == null) {
-            return;
-        }
-        Message unified = messageSyncHandler.toMessage(message);
-        if (MsgProcessContext.isActive()) {
-            MsgProcessContext.addMsg(unified);
-        } else {
-            deliveryService.submitStandalone(unified, message.getMsgData());
-        }
-        //推送到级联上级（级联通道沿用原始事件格式）
-        try {
-            cascadeHandler.pushMsg(message);
-        } catch (Exception e) {
-            log.warn("级联推送失败: {}", e.getMessage());
-        }
     }
 
     /**
@@ -283,8 +216,7 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
      * @param msgObj the msg obj
      * @return the process info
      */
-    protected ProcessInfo doProcessMsg(T msgObj) {
-        return null;
+    protected void doProcessMsg(T msgObj) {
     }
 
     /**
@@ -393,7 +325,8 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
             String online = null;
             if (msg.getPayload() instanceof DeviceStatePayload) {
                 online = ((DeviceStatePayload) msg.getPayload()).getOnline();
-            } else if (msg.getPayload() instanceof AlarmPayload) {
+            }
+            else if (msg.getPayload() instanceof AlarmPayload) {
                 String code = ((AlarmPayload) msg.getPayload()).getCode();
                 if (StrUtil.equals(code, "55")) {
                     online = DeviceStatePayload.OFFLINE;
@@ -410,12 +343,20 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
                     && (device == null || !Objects.equals(device.getId(), msg.getDevice().getDeviceId()))) {
                 device = deviceService.selectZaSysDeviceById(msg.getDevice().getDeviceId());
             }
-            if (device == null || StrUtil.equals(device.getOnline(), online)) {
+            if (device == null) {
                 continue;
             }
-            device.setOnline(online);
-            deviceService.updateZaSysDevice(device);
-            log.info("设备({})状态同步为{}", device.getCode(), DeviceStatePayload.ONLINE.equals(online) ? "在线" : "离线");
+            String reason = null;
+            if (msg.getPayload() instanceof DeviceStatePayload) {
+                reason = ((DeviceStatePayload) msg.getPayload()).getReason();
+            }
+            DevicePresenceService presence = SpringUtils.getBean(DevicePresenceService.class);
+            // 这条消息本身就是状态通知，落库时不再重复推送
+            if (DeviceStatePayload.OFFLINE.equals(online)) {
+                presence.explicitOffline(device, StrUtil.blankToDefault(reason, "设备上报离线"), false);
+            } else {
+                presence.explicitOnline(device, StrUtil.blankToDefault(reason, "设备上报在线"), false);
+            }
         }
     }
 
@@ -471,4 +412,49 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
                 imageUrl
         );
     }
+
+
+    /**
+     * 推送消息（兼容还在使用旧事件模型 MqMessage 的插件）。
+     * 在这里转成统一消息信封：处于一次消息处置过程中时并入本次处置，由基类统一记录和推送；
+     * 否则（定时同步、接口回调等）单独提交。上级平台看到的格式与新插件完全一致。
+     *
+     * @param message the message
+     */
+    public void consumeMsg(MqMessage message) {
+        if (message == null) {
+            return;
+        }
+        Message unified = messageSyncHandler.toMessage(message);
+        if (MsgProcessContext.isActive()) {
+            MsgProcessContext.addMsg(unified);
+        } else {
+            deliveryService.submitStandalone(unified, message.getMsgData());
+        }
+        //推送到级联上级（级联通道沿用原始事件格式）
+        try {
+            cascadeHandler.pushMsg(message);
+        } catch (Exception e) {
+            log.warn("级联推送失败: {}", e.getMessage());
+        }
+    }
+
+    public void collectAlarm(ZaSysDevice device , String alarmImg, String alias ) {
+        collectAlarm(device, alarmImg, alias, "");
+    }
+
+    public void collectAlarm(ZaSysDevice device , String alarmImg, String alias , String desc) {
+        TypeMappingService mappingService = SpringUtils.getBean(TypeMappingService.class);
+        Optional<ZaAlarmType> type = mappingService.resolveAlarmType(getPlatform(), alias);
+        if (!type.isPresent()) {
+            String errMsg = String.format("告警类型%s未注册!", alias);
+            MsgProcessContext.failed(errMsg);
+        }
+        else {
+            MsgProcessContext.addMsg(
+                    MessageBuilder.buildAlarm(device, type.get(), desc, alarmImg)
+            );
+        }
+    }
+
 }

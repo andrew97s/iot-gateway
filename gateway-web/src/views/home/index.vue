@@ -35,8 +35,7 @@
         <div class="label">今日推送成功率</div>
         <div class="value" :style="{ color: pushRateColor }">{{ pushSuccessRate }}%</div>
         <div class="sub">
-          失败 <b :style="today.failedCount > 0 ? 'color:#dc2626' : ''">{{ fmt(today.failedCount) }}</b> 条 · 待同步
-          {{ fmt(pendingCount) }} 条
+          失败 <b :style="today.failedCount > 0 ? 'color:#dc2626' : ''">{{ fmt(today.failedCount) }}</b> 条 · 待同步 {{ fmt(pendingCount) }} 条
         </div>
       </div>
     </div>
@@ -60,42 +59,44 @@
       <el-col :lg="8" :xs="24">
         <div class="gw-card home-mid-card">
           <div class="gw-card-head"><h2>今日消息类型分布</h2></div>
-          <div class="gw-card-body">
-            <el-empty description="今日暂无消息" :image-size="60" v-if="typeDist.length === 0" />
-            <div class="gw-hbar" v-else>
-              <div v-for="t in typeDist" class="row" :key="t.type">
-                <span>{{ typeLabel(t.type) }}</span>
-                <div class="bar-bg">
-                  <div class="bar" :style="{ width: t.percent + '%', background: typeColor(t.type) }" />
-                </div>
-                <span class="num">{{ fmt(t.total) }}</span>
-              </div>
-            </div>
-            <div class="res-divider">
-              <h2>系统资源</h2>
-              <div class="gw-hbar">
-                <div class="row">
-                  <span>CPU</span>
-                  <div class="bar-bg"><div class="bar" :style="barStyle(server.cpu?.used)" /></div>
-                  <span class="num">{{ server.cpu?.used ?? '-' }}%</span>
-                </div>
-                <div class="row">
-                  <span>内存</span>
-                  <div class="bar-bg"><div class="bar" :style="barStyle(server.mem?.usage)" /></div>
-                  <span class="num">{{ server.mem?.usage ?? '-' }}%</span>
-                </div>
-                <div class="row">
-                  <span>JVM</span>
-                  <div class="bar-bg"><div class="bar" :style="barStyle(server.jvm?.usage)" /></div>
-                  <span class="num">{{ server.jvm?.usage ?? '-' }}%</span>
-                </div>
-                <div class="row">
-                  <span>磁盘</span>
-                  <div class="bar-bg"><div class="bar" :style="barStyle(mainDiskUsage)" /></div>
-                  <span class="num">{{ mainDiskUsage }}%</span>
+          <div class="gw-card-body dist-body">
+            <el-scrollbar>
+              <el-empty description="今日暂无消息" :image-size="60" v-if="typeDist.length === 0" />
+              <div class="gw-hbar" v-else>
+                <div v-for="t in typeDist" class="row" :key="t.type">
+                  <span>{{ typeLabel(t.type) }}</span>
+                  <div class="bar-bg">
+                    <div class="bar" :style="{ width: t.percent + '%', background: typeColor(t.type) }" />
+                  </div>
+                  <span class="num">{{ fmt(t.total) }}</span>
                 </div>
               </div>
-            </div>
+              <div class="res-divider">
+                <h2>系统资源</h2>
+                <div class="gw-hbar">
+                  <div class="row">
+                    <span>CPU</span>
+                    <div class="bar-bg"><div class="bar" :style="barStyle(server.cpu?.used)" /></div>
+                    <span class="num">{{ server.cpu?.used ?? '-' }}%</span>
+                  </div>
+                  <div class="row">
+                    <span>内存</span>
+                    <div class="bar-bg"><div class="bar" :style="barStyle(server.mem?.usage)" /></div>
+                    <span class="num">{{ server.mem?.usage ?? '-' }}%</span>
+                  </div>
+                  <div class="row">
+                    <span>JVM</span>
+                    <div class="bar-bg"><div class="bar" :style="barStyle(server.jvm?.usage)" /></div>
+                    <span class="num">{{ server.jvm?.usage ?? '-' }}%</span>
+                  </div>
+                  <div class="row">
+                    <span>磁盘</span>
+                    <div class="bar-bg"><div class="bar" :style="barStyle(mainDiskUsage)" /></div>
+                    <span class="num">{{ mainDiskUsage }}%</span>
+                  </div>
+                </div>
+              </div>
+            </el-scrollbar>
           </div>
         </div>
       </el-col>
@@ -141,19 +142,21 @@
             <button class="gw-link-btn" type="button" @click="navTo('message')">消息日志 →</button>
           </div>
           <div class="gw-card-body alarm-body">
-            <el-empty description="暂无告警" :image-size="50" v-if="latestAlarms.length === 0" />
-            <button v-for="alarm in latestAlarms" class="alarm-row" type="button" :key="alarm.id" @click="openAlarm(alarm)">
-              <span class="gw-mono gw-muted gw-small">{{ shortTime(alarm.createTime) }}</span>
-              <span class="gw-tag red">告警</span>
-              <span class="alarm-text" :title="alarmTitle(alarm)">
-                <span class="alarm-summary" v-if="alarm.summary">{{ alarm.summary }}</span>
-                <span class="gw-mono" :class="{ 'gw-muted': !!alarm.summary }">{{ alarm.summary ? ' · ' : '' }}{{ alarm.deviceCode || '-' }}</span>
-                <span class="gw-muted"> · {{ pluginName(alarm.pfCode) }}</span>
-              </span>
-              <span class="gw-badge" :class="alarm.sendStatus === 'sent' ? 'ok' : alarm.sendStatus === 'failed' ? 'err' : 'off'">
-                {{ alarm.sendStatus === 'sent' ? '已推送' : alarm.sendStatus === 'failed' ? '推送失败' : '未推送' }}
-              </span>
-            </button>
+            <el-scrollbar>
+              <el-empty description="暂无告警" :image-size="50" v-if="latestAlarms.length === 0" />
+              <button v-for="alarm in latestAlarms" class="alarm-row" type="button" :key="alarm.id" @click="openAlarm(alarm)">
+                <span class="gw-mono gw-muted gw-small">{{ shortTime(alarm.createTime) }}</span>
+                <span class="gw-tag red">告警</span>
+                <span class="alarm-text" :title="alarmTitle(alarm)">
+                  <span class="alarm-summary" v-if="alarm.summary">{{ alarm.summary }}</span>
+                  <span class="gw-mono" :class="{ 'gw-muted': !!alarm.summary }">{{ alarm.summary ? ' · ' : '' }}{{ alarm.deviceCode || '-' }}</span>
+                  <span class="gw-muted"> · {{ pluginName(alarm.pfCode) }}</span>
+                </span>
+                <span class="gw-badge" :class="alarm.sendStatus === 'sent' ? 'ok' : alarm.sendStatus === 'failed' ? 'err' : 'off'">
+                  {{ alarm.sendStatus === 'sent' ? '已推送' : alarm.sendStatus === 'failed' ? '推送失败' : '未推送' }}
+                </span>
+              </button>
+            </el-scrollbar>
           </div>
         </div>
       </el-col>
@@ -477,7 +480,7 @@ async function loadAll({ silent = false } = {}) {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  overflow-y: auto;
+  overflow: hidden;
   max-height: 100%;
 }
 
@@ -494,7 +497,7 @@ async function loadAll({ silent = false } = {}) {
 .home-mid-card .gw-card-body {
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  overflow: hidden;
 }
 
 .chart-body {
@@ -534,6 +537,9 @@ async function loadAll({ silent = false } = {}) {
 .home-side-card .plugin-table-wrap :deep(.el-table) {
   height: 100%;
 }
+.home-side-card .plugin-table-wrap :deep(.el-scrollbar__bar.is-vertical) {
+  width: 4px;
+}
 
 .refresh-box {
   display: inline-flex;
@@ -572,12 +578,29 @@ async function loadAll({ silent = false } = {}) {
 .alarm-summary {
   color: #0f172a;
 }
+.dist-body,
 .home-side-card .alarm-body {
+  position: relative;
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  padding: 0;
+  overflow: hidden;
+}
+.dist-body :deep(.el-scrollbar),
+.alarm-body :deep(.el-scrollbar) {
+  position: absolute;
+  inset: 0;
+  height: auto;
+}
+.dist-body :deep(.el-scrollbar__view) {
+  padding: 14px 18px 16px;
+}
+.alarm-body :deep(.el-scrollbar__view) {
   padding: 8px 14px 12px;
-  box-sizing: border-box;
+}
+.dist-body :deep(.el-scrollbar__bar.is-vertical),
+.alarm-body :deep(.el-scrollbar__bar.is-vertical) {
+  width: 4px;
 }
 .alarm-row {
   display: flex;
@@ -625,6 +648,27 @@ async function loadAll({ silent = false } = {}) {
   .chart-box {
     height: 280px;
     flex: none;
+  }
+
+  .home-page :deep(.home-mid > .el-col),
+  .home-page :deep(.home-bottom > .el-col) {
+    overflow: visible;
+    max-height: none;
+  }
+
+  .dist-body,
+  .home-side-card .alarm-body {
+    position: static;
+    overflow: visible;
+  }
+
+  .dist-body :deep(.el-scrollbar),
+  .alarm-body :deep(.el-scrollbar),
+  .dist-body :deep(.el-scrollbar__wrap),
+  .alarm-body :deep(.el-scrollbar__wrap) {
+    position: static;
+    height: auto;
+    overflow: visible;
   }
 
   .home-side-card .plugin-table-wrap {

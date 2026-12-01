@@ -128,7 +128,7 @@ public class EzvizHandler extends BasePlatformHandler<WebhookReq> {
     }
 
     @Override
-    public ProcessInfo doProcessMsg(WebhookReq req) {
+    public void doProcessMsg(WebhookReq req) {
         // 消息类型
         String type = req.getHeader().getType();
         ZaSysDevice device = null;
@@ -137,11 +137,11 @@ public class EzvizHandler extends BasePlatformHandler<WebhookReq> {
         switch (type) {
             // 心跳 - 直接忽略
             case MSG_TYPE_API:
-                return null;
+                return;
             // 设备状态 - TODO 待实现
             case MSG_TYPE_STATUS:
                 DeviceStatusBody statusBody = req.getReqBody(DeviceStatusBody.class);
-                return null;
+                return;
             // 告警
             case MSG_TYPE_ALARM:
                 AlarmBody alarmBody = req.getReqBody(AlarmBody.class);
@@ -184,7 +184,7 @@ public class EzvizHandler extends BasePlatformHandler<WebhookReq> {
                 break;
         }
 
-        return ProcessInfo.newInstance(
+        ProcessInfo.newInstance(
                 device , JSON.toJSONString(req) ,msgType , Collections.singletonList(msg)
         );
     }

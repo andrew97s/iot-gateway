@@ -13,7 +13,7 @@
       </el-form-item>
     </el-form>
 
-    <el-table :data="cascadeList" v-loading="loading" @selection-change="handleSelectionChange">
+    <el-table :data="cascadeList" max-height="calc(100vh - 280px)" v-loading="loading" @selection-change="handleSelectionChange">
       <el-table-column align="center" type="selection" width="55" />
       <el-table-column align="center" label="下级网关" prop="name" />
       <el-table-column align="center" label="代码" prop="code" />

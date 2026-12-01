@@ -381,13 +381,13 @@ public class JadebirdInnerHandler extends BasePlatformHandler {
      * @return info
      */
     @Override
-    public ProcessInfo doProcessMsg(Object msgObj) {
+    public void doProcessMsg(Object msgObj) {
         MonitorMsg monitorMsg = JSONObject.parseObject(msgObj.toString(), MonitorMsg.class);
         ZaSysDevice sysDevice = JbProtocolParser.requireDevice(monitorMsg.getFacility(), getPlatform());
 
         if (sysDevice == null) {
             log.error("处理青鸟云设备失败,注册设备失败!");
-            return null;
+            return;
         }
 
         MessageUtil.setDevice(sysDevice);
@@ -397,6 +397,5 @@ public class JadebirdInnerHandler extends BasePlatformHandler {
         List<Message> msgList = JbProtocolParser.extractMessage(sysDevice, monitorMsg);
 
         MsgProcessContext.addMsg(msgList);
-        return null;
     }
 }

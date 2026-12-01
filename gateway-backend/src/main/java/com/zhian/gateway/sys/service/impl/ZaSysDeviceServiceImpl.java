@@ -13,6 +13,7 @@ import com.zhian.gateway.common.utils.uuid.SnowflakeIdWorker;
 import com.zhian.gateway.consts.MessageConstants;
 import com.zhian.gateway.core.delivery.MessageDeliveryService;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
+import com.zhian.gateway.presence.DevicePresenceService;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysType;
 import com.zhian.gateway.sys.mapper.ZaSysDeviceMapper;
@@ -252,24 +253,11 @@ public class ZaSysDeviceServiceImpl extends ServiceImpl<ZaSysDeviceMapper, ZaSys
         ZaSysDevice device = zaSysDeviceMapper.selectByCode(code, pfCode);
         if (device == null) return;
 
-        String onlineVal = online ? "1" : "0";
-        // 状态未变化时跳过
-        if (onlineVal.equals(device.getOnline())) return;
-
-        device.setOnline(onlineVal);
-        device.setUpdateTime(DateUtils.getNowDate());
-        zaSysDeviceMapper.updateZaSysDevice(device);
-        // 使缓存失效
-        cache.deleteCacheMapValue(CACHE_NAME, "id_" + device.getId());
-        String cacheKey = (device.getNet() == null ? "" : device.getNet() + "_") + code;
-        cache.deleteCacheMapValue(CACHE_NAME, cacheKey);
-
-        // 推送设备状态消息（device_online / device_offline）
-        try {
-            SpringUtils.getBean(MessageDeliveryService.class).submitStandalone(
-                    MessageBuilder.buildDeviceState(device, onlineVal, "设备在线状态变更"), null);
-        } catch (Exception e) {
-            log.error("推送设备在线状态变更事件失败: code={}, online={}", code, online, e);
+        DevicePresenceService presence = SpringUtils.getBean(DevicePresenceService.class);
+        if (online) {
+            presence.manualOnline(device, "手动修改");
+        } else {
+            presence.manualOffline(device, "手动修改");
         }
     }
 

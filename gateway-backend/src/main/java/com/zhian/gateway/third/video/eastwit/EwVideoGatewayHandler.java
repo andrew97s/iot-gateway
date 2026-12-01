@@ -42,10 +42,7 @@ import java.util.stream.Collectors;
 public class EwVideoGatewayHandler extends BasePlatformHandler {
     public static final String PLATFORM_NAME = "eastwit";
     public static final String PROTOCOL_NAME = "ew";
-    private static Boolean running = false;
     private static Map<String, ZaSysDevice> gatewayMap = new ConcurrentHashMap<>();
-    @Autowired
-    private RestTemplate restTemplate;
 
     @Override
     public DeviceSyncInfo syncDeviceStatus() {
@@ -53,12 +50,8 @@ public class EwVideoGatewayHandler extends BasePlatformHandler {
             Long ts = cache.getCacheMapValue(PLATFORM_NAME, id);
             if (ts == null || ts + 3600 * 1000 < System.currentTimeMillis()) {
                 ZaSysDevice gateway = gatewayMap.get(id);
-                gateway.setOnline("0");
-                deviceService.updateZaSysDevice(gateway);
-                //  推送网关离线消息
-                MsgProcessContext.addMsg(
-                        MessageBuilder.buildDeviceState(gateway , "0" , "心跳超时")
-                );
+                // 标记设备心跳超时
+                devicePresenceService.heartbeatLost(gateway,"心跳超时");
             }
         }
         return DeviceSyncInfo.success(gatewayMap.size());
@@ -70,9 +63,9 @@ public class EwVideoGatewayHandler extends BasePlatformHandler {
      */
     @Override
     @SuppressWarnings("unchecked")
-    public ProcessInfo doProcessMsg(Object msgObject) {
+    public void doProcessMsg(Object msgObject) {
         if (Objects.isNull(msgObject)) {
-            return null;
+            return;
         }
         List<MqMessage> msgList = new ArrayList<>();
         GatewayVideoInfo videoInfo = JSONObject.parseObject(msgObject.toString(), GatewayVideoInfo.class);
@@ -142,7 +135,7 @@ public class EwVideoGatewayHandler extends BasePlatformHandler {
         }
         cache.setCacheMapValue(PLATFORM_NAME, gatewayInfo.getGatewayId(), System.currentTimeMillis());
 
-        return ProcessInfo.newDevice(gateway, JSON.toJSONString(videoInfo), msgList);
+        ProcessInfo.newDevice(gateway, JSON.toJSONString(videoInfo), msgList);
     }
 
     @Override

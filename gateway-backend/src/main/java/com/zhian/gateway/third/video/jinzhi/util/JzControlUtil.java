@@ -100,7 +100,10 @@ public class JzControlUtil {
         JSONObject cs = JSONObject.parseObject(camera.getRemark());
         Boolean useSsl = Boolean.parseBoolean(platform.getConfigStr("useSsl"));
         String protocol = StrUtil.isNotBlank(controlVo.getValue()) ? "ws" : controlVo.getValue();
-        if (cs.containsKey("channelCount") && cs.getInteger("channelCount") > 1) {
+        if(cs.containsKey("channelID")){
+            return R.success(playUrlPrefix(useSsl, netDevice, protocol) + camera.getCode() + ".live.flv");
+        }
+        else if (cs.containsKey("channelCount") && cs.getInteger("channelCount") > 1) {
             return R.success(
                     playUrlPrefix(useSsl, netDevice, protocol) + camera.getCode() + "-0.live.flv" + "," +
                             playUrlPrefix(useSsl, netDevice, protocol) + camera.getCode() + "-1.live.flv");
@@ -122,7 +125,9 @@ public class JzControlUtil {
             );
         } else if (cs.containsKey("type") && JinzhiConst.TYPE_DHSDKS.equalsIgnoreCase(cs.getString("type"))) {
             //回放参数是起止时间段
-            if (cs.containsKey("channelCount") && cs.getInteger("channelCount") > 1) {
+            if(cs.containsKey("channelID")){
+                return R.success(playUrlPrefix(useSsl, netDevice, "http")+camera.getCode()+"-" +cs.getInteger("channelID")+"_"+controlVo.getValue()+".live.flv");
+            }else if (cs.containsKey("channelCount") && cs.getInteger("channelCount") > 1) {
                 return R.success(playUrlPrefix(useSsl, netDevice, "http") + camera.getCode() + "-0_" + controlVo.getValue() + ".live.flv," + playUrlPrefix(useSsl, netDevice, "http") + camera.getCode() + "-1_" + controlVo.getValue() + ".live.flv");
             } else {
                 return R.success(playUrlPrefix(useSsl, netDevice, "http") + camera.getCode() + "_" + controlVo.getValue() + ".live.flv");
@@ -153,6 +158,9 @@ public class JzControlUtil {
         } else if (cs.containsKey("type") && JinzhiConst.TYPE_DHSDKS.equalsIgnoreCase(cs.getString("type"))) {
             //大华SDK，参数是日期 2024-08-13
             String api = "http://" + netDevice.getIp() + ":8080/agapi/device/recordfind?deviceID=" + camera.getCode() + "&findTimeDay=" + controlVo.getValue();
+            if(cs.containsKey("channelID")){
+                api += "&dhChannelN"+cs.getInteger("channelID");
+            }
             //获取任务列表
             HttpHeaders headers = new HttpHeaders();
             headers.set("Authorization", "Bearer " + getToken(netDevice));
@@ -388,6 +396,11 @@ public class JzControlUtil {
             // 设置超时时间
             connection.setConnectTimeout(60000);
             connection.setReadTimeout(60000);
+            connection.connect();
+
+            if(connection.getResponseCode() != HttpURLConnection.HTTP_OK){
+                return null;
+            }
             InputStream inputStream = connection.getInputStream();
             // 使用ImageIO读取流
             BufferedImage image = ImageIO.read(inputStream);

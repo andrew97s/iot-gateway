@@ -85,6 +85,11 @@ public class JinZhiHandler extends BasePlatformHandler<JzMessage> {
     }
 
     @Override
+    public void syncDevice() {
+
+    }
+
+    @Override
     public PluginHealthResult checkHealth() {
         if (!running) {
             return PluginHealthResult.unhealthy("插件未运行");
@@ -158,8 +163,7 @@ public class JinZhiHandler extends BasePlatformHandler<JzMessage> {
      * @return null
      */
     @Override
-    public ProcessInfo doProcessMsg(JzMessage msg) {
+    public void doProcessMsg(JzMessage msg) {
         JzMsgUtil.processMessage(msg);
-        return null;
     }
 }

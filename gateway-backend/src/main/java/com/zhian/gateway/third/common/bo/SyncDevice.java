@@ -66,37 +66,29 @@ public class SyncDevice {
     String ip;
 
     /**
-     * 是否在线（1在线，0离线）
+     * 是否在线（1在线，0离线）。0 表示设备主动上报离线，不会上报离线的设备不要传 0。
      */
     String online;
+
+    String channel;
+
+    /**
+     * 本条报文是心跳。只有心跳设备才会按超时判离线。
+     */
+    Boolean heartbeat;
+
+    /**
+     * 设备会不会主动上报离线。false 时忽略 online=0。
+     */
+    Boolean reportOffline;
+
+    /**
+     * 心跳超时秒数。配合 heartbeat=true 使用，空则默认 1 小时。
+     */
+    Integer heartbeatTimeoutSec;
 
     /**
      * The Remark.
      */
     String remark;
-
-    public static void main(String[] args) {
-        String json = FileUtil.readString("C:\\Users\\Administrator\\Desktop\\aa.txt", StandardCharsets.UTF_8);
-        JSONObject obj = JSON.parseObject(json);
-        JSONArray data = obj.getJSONArray("data");
-        System.out.println("code - name - type - cancel - recovery : ");
-
-        String sql =  "insert into za_monitor_type(id, code, name, unit, aliases, create_time)\n" +
-                "values";
-        List<String> codes = Arrays.asList("1", "2", "6");
-        for (int i = 0; i < data.size(); i++) {
-            JSONObject jb = data.getJSONObject(i);
-
-            sql +=
-                     "(10000" + jb.getString("code") + ","
-                    + "'" + jb.getString("code") + "',"
-                    + "'" + jb.getString("name") + "',"
-                    + "'" + jb.getString("unit") + "',"
-                    + "'[{\"pfCode\":\"jb\",\"alias\":\""+jb.getString("code")+"\"}]',"
-                    +   "now()),";
-
-        }
-
-        System.out.println(sql);
-    }
 }

@@ -86,10 +86,8 @@ public class MkLoraHandler extends BasePlatformHandler<MkLoraReportMsg> {
     }
 
     @Override
-    public ProcessInfo doProcessMsg(MkLoraReportMsg msg) {
+    public void doProcessMsg(MkLoraReportMsg msg) {
         processReport(msg);
-
-        return null;
     }
 
     private void processReport(MkLoraReportMsg msg) {

@@ -2,211 +2,234 @@
   <div class="gw-page">
     <div class="gw-card">
       <el-tabs v-model="activeTab" class="settings-tabs">
-        <!-- ==================== 网络 / IP 配置 ==================== -->
-        <el-tab-pane label="网络 / IP 配置" name="network">
-          <div class="tab-body" v-loading="netLoading">
-            <el-alert
-              class="mb14"
-              :closable="false"
-              show-icon
-              title="下方展示网关宿主机的实时网卡信息；修改后的 IP 配置将保存至网关配置库，实际写入操作系统需配合部署环境的网络管理工具（netplan / nmcli）。"
-              type="info"
-            />
-            <el-empty description="未识别到可配置网卡" v-if="!netLoading && nics.length === 0" />
-            <el-row :gutter="14">
-              <el-col v-for="nic in nics" :lg="12" :xs="24" :key="nic.name">
-                <div class="gw-card nic-card">
-                  <div class="gw-card-head">
-                    <h2>网卡 {{ nic.name }}</h2>
-                    <span class="gw-badge" :class="nic.up ? 'ok' : 'off'">{{ nic.up ? '已连接' : '未连接' }}</span>
-                  </div>
-                  <div class="gw-card-body">
-                    <el-form label-width="90px" size="default" v-if="netForm[nic.name]">
-                      <el-form-item label="获取方式">
-                        <el-radio-group v-model="netForm[nic.name].mode">
-                          <el-radio label="dhcp">DHCP 自动获取</el-radio>
-                          <el-radio label="static">静态 IP</el-radio>
-                        </el-radio-group>
-                      </el-form-item>
-                      <template v-if="netForm[nic.name].mode === 'static'">
-                        <el-form-item label="IP 地址">
-                          <el-input v-model="netForm[nic.name].ip" placeholder="如 192.168.1.100" />
-                        </el-form-item>
-                        <el-form-item label="子网掩码">
-                          <el-input v-model="netForm[nic.name].netmask" placeholder="如 255.255.255.0" />
-                        </el-form-item>
-                        <el-form-item label="默认网关">
-                          <el-input v-model="netForm[nic.name].gateway" placeholder="可留空" />
-                        </el-form-item>
-                        <el-form-item label="DNS">
-                          <el-input v-model="netForm[nic.name].dns" placeholder="多个以英文逗号分隔，可留空" />
-                        </el-form-item>
-                      </template>
-                      <el-form-item label=" ">
-                        <div class="gw-muted gw-small">
-                          MAC：<span class="gw-mono">{{ nic.mac || '-' }}</span>
-                          <template v-if="currentAddr(nic)">
-                            · 当前地址 <span class="gw-mono">{{ currentAddr(nic) }}</span>
-                          </template>
-                        </div>
-                      </el-form-item>
-                    </el-form>
-                  </div>
-                </div>
-              </el-col>
-            </el-row>
-            <div class="tab-foot" v-if="nics.length > 0">
-              <el-button icon="Refresh" @click="loadNetwork">重新读取网卡</el-button>
-              <el-button :loading="netSaving" type="primary" v-hasPermi="['system:config:edit']" @click="saveNetwork">保存网络配置</el-button>
-            </div>
-          </div>
-        </el-tab-pane>
-
         <!-- ==================== 系统核心参数 ==================== -->
-        <el-tab-pane label="系统核心参数" name="core">
+        <el-tab-pane label="系统参数" name="core">
           <div class="tab-body" v-loading="coreLoading">
-            <div class="gw-card mb14">
-              <div class="gw-card-head">
-                <h2>系统时间</h2>
-                <span class="gw-badge" :class="timeInfo?.supported === false ? 'warn' : 'ok'">
-                  {{ timeInfo?.supported === false ? '当前系统不支持校时' : '可校时' }}
-                </span>
-              </div>
-              <div class="gw-card-body time-body" v-loading="timeLoading">
-                <div class="time-main">
-                  <div class="time-clock">
-                    <div class="time-clock-value">{{ timeText }}</div>
-                    <div class="time-clock-meta">
-                      时区 {{ timeInfo?.timezone || '-' }}（UTC{{ timeInfo?.utcOffset || '' }}）
-                      <template v-if="timeSkewText"> · {{ timeSkewText }}</template>
+            <div class="gw-card core-card">
+              <el-tabs v-model="coreSection" class="core-tabs">
+                <el-tab-pane label="网关标识" name="identity">
+                  <div class="set-list">
+                    <div class="set-row">
+                      <div class="set-text">
+                        <div class="set-name">网关名称</div>
+                      </div>
+                      <el-input v-model="coreForm['gateway.name']" placeholder="如：园区一号网关" />
+                    </div>
+                    <div class="set-row">
+                      <div class="set-text">
+                        <div class="set-name">网关编码</div>
+                        <div class="set-hint">同步上级平台时作为本网关标识</div>
+                      </div>
+                      <el-input v-model="coreForm['gateway.code']" placeholder="如：GW-0001" />
                     </div>
                   </div>
-                  <el-form class="time-form" label-position="top">
-                    <el-form-item label="设置为">
-                      <el-date-picker
-                        v-model="timeTarget"
-                        :clearable="false"
-                        format="YYYY-MM-DD HH:mm:ss"
-                        placeholder="选择日期时间"
-                        type="datetime"
-                        value-format="YYYY-MM-DD HH:mm:ss"
-                      />
-                    </el-form-item>
-                    <el-form-item label=" ">
-                      <el-button @click="useBrowserTime">填入本机时间</el-button>
-                      <el-button :loading="timeSaving" type="primary" v-hasPermi="['system:config:edit']" @click="saveSystemTime">
-                        设置系统时间
-                      </el-button>
-                    </el-form-item>
-                  </el-form>
-                </div>
-                <div class="gw-muted gw-small">
-                  直接修改网关宿主机的系统时间并写入硬件时钟；改动超过数秒会先要求确认。 若设备开启了自动校时，设置可能被改回。
-                </div>
-              </div>
-            </div>
-
-            <div class="core-grid">
-              <div class="gw-card">
-                <div class="gw-card-head"><h2>网关标识</h2></div>
-                <div class="gw-card-body">
-                  <el-form class="core-form" label-position="top">
-                    <el-form-item label="网关名称">
-                      <el-input v-model="coreForm['gateway.name']" placeholder="如：园区一号网关" />
-                    </el-form-item>
-                    <el-form-item label="网关编码">
-                      <el-input v-model="coreForm['gateway.code']" placeholder="如：GW-0001" />
-                      <div class="gw-muted gw-small">同步上级平台时作为本网关标识</div>
-                    </el-form-item>
-                  </el-form>
-                </div>
-              </div>
-
-              <div class="gw-card">
-                <div class="gw-card-head"><h2>数据与存储</h2></div>
-                <div class="gw-card-body">
-                  <el-form class="core-form" label-position="top">
-                    <div class="core-pair">
-                      <el-form-item label="数据保留天数">
-                        <el-input-number v-model="coreNumbers.preservedDays" controls-position="right" :max="3650" :min="1" />
-                        <div class="gw-muted gw-small">消息/错误日志超期后每日凌晨自动清理</div>
-                      </el-form-item>
-                      <el-form-item label="设备离线判定阈值（秒）">
-                        <el-input-number v-model="coreNumbers.offlineThreshold" controls-position="right" :max="86400" :min="10" />
-                      </el-form-item>
+                </el-tab-pane>
+                <el-tab-pane label="数据与存储" name="storage">
+                  <div class="set-list">
+                    <div class="set-row">
+                      <div class="set-text">
+                        <div class="set-name">数据保留天数</div>
+                        <div class="set-hint">消息和错误日志超期后，每日凌晨自动清理</div>
+                      </div>
+                      <el-input-number v-model="coreNumbers.preservedDays" controls-position="right" :max="3650" :min="1" />
                     </div>
-                    <el-form-item label="临时文件目录">
+                    <div class="set-row">
+                      <div class="set-text">
+                        <div class="set-name">设备离线判定（秒）</div>
+                        <div class="set-hint">超过该时长没有心跳或上报，判定为离线</div>
+                      </div>
+                      <el-input-number v-model="coreNumbers.offlineThreshold" controls-position="right" :max="86400" :min="10" />
+                    </div>
+                    <div class="set-row">
+                      <div class="set-text">
+                        <div class="set-name">临时文件目录</div>
+                        <div class="set-hint">截图等文件的存放路径，留空则使用上传目录/temp</div>
+                      </div>
                       <el-input v-model="coreForm['gateway.temp.dir']" placeholder="留空则使用上传目录/temp" />
-                      <div class="gw-muted gw-small">截图等临时文件存放路径；可填绝对路径，或相对上传目录的子路径</div>
-                    </el-form-item>
-                    <el-form-item label="临时文件保留时长（小时）">
+                    </div>
+                    <div class="set-row">
+                      <div class="set-text">
+                        <div class="set-name">临时文件保留（小时）</div>
+                        <div class="set-hint">超时文件由定时任务自动删除</div>
+                      </div>
                       <el-input-number v-model="coreNumbers.tempRetainHours" controls-position="right" :max="8760" :min="1" />
-                      <div class="gw-muted gw-small">超时文件由定时任务自动删除</div>
-                    </el-form-item>
-                  </el-form>
-                </div>
-              </div>
-
-              <div class="gw-card">
-                <div class="gw-card-head"><h2>插件健康与重启</h2></div>
-                <div class="gw-card-body">
-                  <el-form class="core-form" label-position="top">
-                    <el-form-item label="插件异常自动重启">
+                    </div>
+                  </div>
+                </el-tab-pane>
+                <el-tab-pane label="插件健康与重启" name="plugin">
+                  <div class="set-list">
+                    <div class="set-row">
+                      <div class="set-text">
+                        <div class="set-name">异常自动重启</div>
+                        <div class="set-hint">按下方阈值巡检真实连接，并自动恢复异常插件</div>
+                      </div>
                       <el-switch v-model="coreSwitches.autorestart" />
-                      <div class="gw-muted gw-small">按下方阈值巡检真实连接并自动恢复异常插件</div>
-                    </el-form-item>
-                    <div class="core-pair">
-                      <el-form-item label="巡检间隔（秒）">
-                        <el-input-number v-model="coreNumbers.healthInterval" controls-position="right" :max="3600" :min="2" />
-                      </el-form-item>
-                      <el-form-item label="检查超时（秒）">
-                        <el-input-number v-model="coreNumbers.healthTimeout" controls-position="right" :max="60" :min="1" />
-                      </el-form-item>
                     </div>
-                    <div class="core-pair">
-                      <el-form-item label="连续失败阈值">
-                        <el-input-number v-model="coreNumbers.failureThreshold" controls-position="right" :max="20" :min="1" />
-                      </el-form-item>
-                      <el-form-item label="连续恢复阈值">
-                        <el-input-number v-model="coreNumbers.recoveryThreshold" controls-position="right" :max="20" :min="1" />
-                      </el-form-item>
+                    <div class="set-row">
+                      <div class="set-text"><div class="set-name">巡检间隔（秒）</div></div>
+                      <el-input-number v-model="coreNumbers.healthInterval" controls-position="right" :max="3600" :min="2" />
                     </div>
-                    <el-form-item label="最大自动重启次数">
+                    <div class="set-row">
+                      <div class="set-text"><div class="set-name">检查超时（秒）</div></div>
+                      <el-input-number v-model="coreNumbers.healthTimeout" controls-position="right" :max="60" :min="1" />
+                    </div>
+                    <div class="set-row">
+                      <div class="set-text"><div class="set-name">连续失败阈值</div></div>
+                      <el-input-number v-model="coreNumbers.failureThreshold" controls-position="right" :max="20" :min="1" />
+                    </div>
+                    <div class="set-row">
+                      <div class="set-text"><div class="set-name">连续恢复阈值</div></div>
+                      <el-input-number v-model="coreNumbers.recoveryThreshold" controls-position="right" :max="20" :min="1" />
+                    </div>
+                    <div class="set-row">
+                      <div class="set-text">
+                        <div class="set-name">最大自动重启次数</div>
+                        <div class="set-hint">按 10 / 20 / 40 秒退避，0 表示不重启</div>
+                      </div>
                       <el-input-number v-model="coreNumbers.maxRestarts" controls-position="right" :max="20" :min="0" />
-                      <div class="gw-muted gw-small">重启按 10 / 20 / 40 秒指数退避，0 表示不重启</div>
-                    </el-form-item>
-                  </el-form>
-                </div>
-              </div>
-
-              <div class="gw-card">
-                <div class="gw-card-head"><h2>同步策略</h2></div>
-                <div class="gw-card-body">
-                  <el-form class="core-form" label-position="top">
-                    <el-form-item label="推送失败自动重试">
+                    </div>
+                  </div>
+                </el-tab-pane>
+                <el-tab-pane label="同步策略" name="sync">
+                  <div class="set-list">
+                    <div class="set-row">
+                      <div class="set-text">
+                        <div class="set-name">推送失败自动重试</div>
+                        <div class="set-hint">从 30 秒起逐次加倍补推，只补推失败的平台</div>
+                      </div>
                       <el-switch v-model="coreSwitches.syncRetry" />
-                      <div class="gw-muted gw-small">上级平台推送失败后按 30 秒起逐次加倍的间隔自动补推，只补推失败的平台</div>
-                    </el-form-item>
-                    <el-form-item label="最大自动重试次数">
+                    </div>
+                    <div class="set-row">
+                      <div class="set-text">
+                        <div class="set-name">最大自动重试次数</div>
+                        <div class="set-hint">超过后保持“同步失败”，可在消息管理中手工重推</div>
+                      </div>
                       <el-input-number v-model="coreNumbers.syncRetryMax" controls-position="right" :max="20" :min="0" />
-                      <div class="gw-muted gw-small">超过次数后保持“同步失败”，可在消息管理中手工重推</div>
-                    </el-form-item>
-                    <el-form-item label="新设备自动同步上级平台">
+                    </div>
+                    <div class="set-row">
+                      <div class="set-text">
+                        <div class="set-name">新设备自动同步上级</div>
+                        <div class="set-hint">关闭后需要在设备管理中手工指定同步</div>
+                      </div>
                       <el-switch v-model="coreSwitches.autosync" />
-                      <div class="gw-muted gw-small">关闭时需在设备管理中手工指定同步</div>
-                    </el-form-item>
-                  </el-form>
-                </div>
-              </div>
+                    </div>
+                  </div>
+                </el-tab-pane>
+              </el-tabs>
             </div>
             <div class="tab-foot">
               <el-button :loading="coreSaving" type="primary" v-hasPermi="['system:config:edit']" @click="saveCore">保存核心参数</el-button>
             </div>
           </div>
         </el-tab-pane>
+        <!-- ==================== 网络 / IP 配置 ==================== -->
+        <el-tab-pane label="时间 / 网络" name="network">
+          <div class="tab-body">
+            <div class="gw-card time-card" v-loading="timeLoading">
+              <div class="time-main">
+                <div class="time-readout">
+                  <div class="time-kicker">
+                    网关当前时间
+                    <span class="gw-badge" :class="timeBadgeClass">{{ timeBadgeText }}</span>
+                  </div>
+                  <div class="time-value">{{ timeText }}</div>
+                  <div class="time-meta">
+                    时区 {{ timeInfo?.timezone || '-' }}（UTC{{ timeInfo?.utcOffset || '' }}）
+                    <template v-if="timeSkewText"> · {{ timeSkewText }}</template>
+                  </div>
+                </div>
+                <div class="time-ntp">
+                  <div class="ntp-switch">
+                    <span>NTP 自动校时</span>
+                    <el-switch v-model="ntpForm.enabled" />
+                  </div>
+                  <el-input v-model="ntpForm.server" placeholder="如 ntp.aliyun.com，多个用空格分隔" />
+                  <el-button :loading="ntpSaving" type="primary" v-hasPermi="['system:config:edit']" @click="saveNtp">保存校时设置</el-button>
+                </div>
+              </div>
+              <div class="time-manual">
+                <el-date-picker
+                  v-model="timeTarget"
+                  :clearable="false"
+                  :disabled="ntpForm.enabled"
+                  format="YYYY-MM-DD HH:mm:ss"
+                  placeholder="选择日期时间"
+                  type="datetime"
+                  value-format="YYYY-MM-DD HH:mm:ss"
+                />
+                <el-button :disabled="ntpForm.enabled" @click="useBrowserTime">填入本机时间</el-button>
+                <el-button
+                  :disabled="ntpForm.enabled"
+                  :loading="timeSaving"
+                  type="primary"
+                  v-hasPermi="['system:config:edit']"
+                  @click="saveSystemTime"
+                >
+                  设置系统时间
+                </el-button>
+                <span class="time-manual-note">{{
+                  ntpForm.enabled ? 'NTP 开启时按服务器自动校时，手动设置暂不可用' : '手动修改系统时间并写入硬件时钟，改动超过一分钟会先确认'
+                }}</span>
+              </div>
+            </div>
+
+            <div class="gw-card nic-card" v-loading="netLoading">
+              <el-empty description="未识别到可配置网卡" v-if="!netLoading && nics.length === 0" />
+              <el-tabs v-model="activeNic" class="nic-tabs" v-else>
+                <el-tab-pane v-for="nic in nics" :name="nic.name" :key="nic.name">
+                  <template #label>
+                    <span class="nic-tab">
+                      {{ nic.name }}
+                      <i class="nic-dot" :class="{ on: nic.up }" />
+                    </span>
+                  </template>
+                  <div class="nic-pane" v-if="netForm[nic.name]">
+                    <div class="nic-head">
+                      <div>
+                        <div class="nic-name">{{ nic.displayName && nic.displayName !== nic.name ? nic.displayName : '网卡 ' + nic.name }}</div>
+                        <div class="nic-sub">MAC {{ nic.mac || '—' }} · 当前地址 {{ currentAddr(nic) || '—' }}</div>
+                      </div>
+                      <span class="gw-badge" :class="nic.up ? 'ok' : 'off'">{{ nic.up ? '已连接' : '未连接' }}</span>
+                    </div>
+                    <div class="nic-mode">
+                      <span>获取方式</span>
+                      <el-radio-group v-model="netForm[nic.name].mode">
+                        <el-radio label="dhcp">DHCP 自动获取</el-radio>
+                        <el-radio label="static">静态 IP</el-radio>
+                      </el-radio-group>
+                    </div>
+                    <div class="nic-fields">
+                      <label>
+                        IP 地址
+                        <el-input v-model="netForm[nic.name].ip" :disabled="netForm[nic.name].mode === 'dhcp'" placeholder="如 192.168.1.100" />
+                      </label>
+                      <label>
+                        子网掩码
+                        <el-input v-model="netForm[nic.name].netmask" :disabled="netForm[nic.name].mode === 'dhcp'" placeholder="如 255.255.255.0" />
+                      </label>
+                      <label>
+                        默认网关
+                        <el-input v-model="netForm[nic.name].gateway" :disabled="netForm[nic.name].mode === 'dhcp'" placeholder="可留空" />
+                      </label>
+                      <label>
+                        DNS
+                        <el-input v-model="netForm[nic.name].dns" :disabled="netForm[nic.name].mode === 'dhcp'" placeholder="多个用英文逗号分隔" />
+                      </label>
+                    </div>
+                  </div>
+                </el-tab-pane>
+              </el-tabs>
+
+              <div class="tab-foot nic-foot" v-if="nics.length > 0">
+                <el-button icon="Refresh" @click="loadNetwork">重新读取网卡</el-button>
+                <el-button :loading="netSaving" type="primary" v-hasPermi="['system:config:edit']" @click="saveNetwork">保存网络配置</el-button>
+              </div>
+            </div>
+          </div>
+        </el-tab-pane>
 
         <!-- ==================== 上级平台配置 ==================== -->
-        <el-tab-pane label="上级平台配置" name="upstream">
+        <el-tab-pane label="消息同步" name="upstream">
           <div class="tab-body" v-loading="upstreamLoading">
             <!-- 上级平台列表（多平台） -->
             <div class="gw-card mb14">
@@ -217,7 +240,7 @@
                 </el-button>
               </div>
               <div class="gw-card-body no-pad">
-                <el-table :data="upstreamList" size="default">
+                <el-table :data="upstreamList" max-height="420" size="default">
                   <el-table-column label="平台名称" min-width="130" prop="name" />
                   <el-table-column align="center" label="平台代码" prop="code" width="130">
                     <template #default="scope">
@@ -260,18 +283,9 @@
                       />
                     </template>
                   </el-table-column>
-                  <el-table-column align="center" label="操作" width="170">
+                  <el-table-column align="center" label="操作" width="120">
                     <template #default="scope">
                       <el-button link type="primary" v-hasPermi="['sys:upstream:edit']" @click="openUpstreamDialog(scope.row)">编辑</el-button>
-                      <el-button
-                        link
-                        :loading="testingMap[scope.row.id]"
-                        type="primary"
-                        v-hasPermi="['sys:upstream:edit']"
-                        @click="handleTestUpstream(scope.row)"
-                      >
-                        测试
-                      </el-button>
                       <el-button link type="danger" v-hasPermi="['sys:upstream:remove']" @click="deleteUpstream(scope.row)">删除</el-button>
                     </template>
                   </el-table-column>
@@ -300,7 +314,7 @@
                 <el-button icon="Plus" size="small" type="primary" v-hasPermi="['sys:cascade:add']" @click="openCascadeDialog()">新增平台</el-button>
               </div>
               <div class="gw-card-body no-pad">
-                <el-table :data="cascadeList" size="default">
+                <el-table :data="cascadeList" max-height="420" size="default">
                   <el-table-column label="平台名称" min-width="140" prop="name" />
                   <el-table-column align="center" label="平台代码" prop="code" width="140">
                     <template #default="scope">
@@ -513,6 +527,7 @@ import {
   saveCoreParams,
   getSystemTime,
   setSystemTime,
+  setNtp,
   listNetworkInterfaces,
   getNetworkConfig,
   saveNetworkConfig
@@ -522,12 +537,13 @@ import { listCascade, addCascade, updateCascade, delCascade } from '@/api/sys/ca
 
 const { proxy } = getCurrentInstance()
 
-const activeTab = ref('network')
+const activeTab = ref('core')
 
 // ==================== 网络 / IP ====================
 const netLoading = ref(false)
 const netSaving = ref(false)
 const nics = ref([])
+const activeNic = ref('')
 const netForm = reactive({})
 
 function currentAddr(nic) {
@@ -555,6 +571,9 @@ async function loadNetwork() {
         dns: s.dns ?? ''
       }
     })
+    if (!nics.value.some((nic) => nic.name === activeNic.value)) {
+      activeNic.value = nics.value[0] ? nics.value[0].name : ''
+    }
   } catch {
     /* 错误提示由请求拦截器统一弹出 */
   } finally {
@@ -636,11 +655,14 @@ const coreNumbers = reactive({
   syncRetryMax: 5
 })
 const coreSwitches = reactive({ autorestart: true, autosync: false, syncRetry: true })
+const coreSection = ref('identity')
 
 // ==================== 系统时间 ====================
 const timeLoading = ref(false)
 const timeSaving = ref(false)
+const ntpSaving = ref(false)
 const timeInfo = ref(null)
+const ntpForm = reactive({ enabled: false, server: 'ntp.aliyun.com' })
 /** 网关时间与浏览器本地时间的毫秒差，用于时钟走秒 */
 const timeOffset = ref(0)
 const timeNow = ref(Date.now())
@@ -648,6 +670,17 @@ const timeTarget = ref('')
 let timeTimer = null
 
 const timeText = computed(() => formatDateTime(new Date(timeNow.value + timeOffset.value)))
+const timeBadgeText = computed(() => {
+  if (timeInfo.value?.supported === false) return '当前系统不支持校时'
+  if (!ntpForm.enabled) return '手动校时'
+  if (timeInfo.value?.ntpSynchronized === true) return 'NTP 已同步'
+  if (timeInfo.value?.ntpSynchronized === false) return 'NTP 未同步'
+  return 'NTP 自动校时'
+})
+const timeBadgeClass = computed(() => {
+  if (timeInfo.value?.supported === false || timeInfo.value?.ntpSynchronized === false) return 'warn'
+  return 'ok'
+})
 const timeSkewText = computed(() => {
   const skew = timeOffset.value
   const abs = Math.abs(skew)
@@ -672,6 +705,8 @@ async function loadSystemTime() {
     timeOffset.value = Number.isFinite(serverNow) ? serverNow - Date.now() : 0
     timeNow.value = Date.now()
     timeTarget.value = formatDateTime(new Date(timeNow.value + timeOffset.value))
+    ntpForm.enabled = res.data?.ntpEnabled === true
+    ntpForm.server = res.data?.ntpServer || 'ntp.aliyun.com'
   } catch {
     /* 错误提示由请求拦截器统一弹出 */
   } finally {
@@ -683,7 +718,43 @@ function useBrowserTime() {
   timeTarget.value = formatDateTime(new Date())
 }
 
+function validateNtpServer(text) {
+  const parts = String(text || '')
+    .split(/[\s,;]+/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+  if (!parts.length) return '请填写 NTP 服务器'
+  if (parts.length > 3) return '最多填写 3 个 NTP 服务器'
+  const host = /^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/
+  const bad = parts.find((item) => !host.test(item) && !IPV4_RE.test(item))
+  return bad ? `NTP 服务器「${bad}」格式不正确` : ''
+}
+
+async function saveNtp() {
+  if (ntpForm.enabled) {
+    const invalid = validateNtpServer(ntpForm.server)
+    if (invalid) {
+      proxy.$modal.msgWarning(invalid)
+      return
+    }
+  }
+  ntpSaving.value = true
+  try {
+    const res = await setNtp({ enabled: ntpForm.enabled, server: (ntpForm.server || '').trim() })
+    proxy.$modal.msgSuccess(res.note || (ntpForm.enabled ? 'NTP 自动校时已开启' : 'NTP 自动校时已关闭'))
+    await loadSystemTime()
+  } catch (e) {
+    // 失败原因已由请求拦截器弹出，这里不再重复提示
+  } finally {
+    ntpSaving.value = false
+  }
+}
+
 async function saveSystemTime() {
+  if (ntpForm.enabled) {
+    proxy.$modal.msgWarning('请先关闭 NTP 自动校时，再手动设置时间')
+    return
+  }
   if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(timeTarget.value || '')) {
     proxy.$modal.msgWarning('请选择要设置的时间')
     return
@@ -777,7 +848,6 @@ const deliveryStatus = ref(null)
 const upstreamOpen = ref(false)
 const upstreamSaving = ref(false)
 const upstreamTesting = ref(false)
-const testingMap = reactive({})
 const upstreamForm = ref({})
 const upstreamCfg = ref({})
 
@@ -980,18 +1050,6 @@ async function toggleUpstream(row) {
   }
 }
 
-async function handleTestUpstream(row) {
-  testingMap[row.id] = true
-  try {
-    const res = await testUpstream(row)
-    proxy.$modal.msgSuccess(res.msg || '连接成功')
-  } catch (e) {
-    // 错误提示由 request 拦截器统一弹出
-  } finally {
-    testingMap[row.id] = false
-  }
-}
-
 async function testUpstreamForm() {
   const invalid = validateUpstreamCfg()
   if (invalid) {
@@ -1108,113 +1166,225 @@ onUnmounted(() => {
   justify-content: flex-end;
   gap: 10px;
 }
-.nic-card {
-  margin-bottom: 14px;
-}
 .mb14 {
   margin-bottom: 14px;
 }
 .mt12 {
   margin-top: 12px;
 }
-/* 系统核心参数：按主题分成四张等高卡片，两列排布 */
-.core-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  align-items: stretch;
-}
-@media (max-width: 900px) {
-  .core-grid {
-    grid-template-columns: 1fr;
-  }
-}
-.core-grid > .gw-card {
-  display: flex;
-  flex-direction: column;
-}
-.core-grid > .gw-card > .gw-card-body {
-  flex: 1;
-}
-.core-form :deep(.el-form-item) {
-  margin-bottom: 14px;
-}
-.core-form :deep(.el-form-item:last-child) {
-  margin-bottom: 0;
-}
-.core-form :deep(.el-form-item__label) {
-  font-weight: 500;
-  line-height: 1.4;
-  margin-bottom: 4px;
-}
-.core-form :deep(.el-input),
-.core-form :deep(.el-input-number) {
-  width: 100%;
-}
-/* 数字框占满列宽，数值左对齐，避免窄列里数字贴着加减按钮 */
-.core-form :deep(.el-input-number .el-input__inner) {
-  text-align: left;
-}
-.core-form :deep(.el-input-number.is-controls-right .el-input__wrapper) {
-  padding-left: 12px;
-}
-.core-pair {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 14px;
-}
-.core-form .gw-muted {
-  margin-top: 4px;
-  line-height: 1.5;
+.tab-note {
+  margin: 12px 2px 0;
+  color: #94a3b8;
+  font-size: 12px;
+  line-height: 1.6;
 }
 
-/* 系统时间 */
-.time-body {
+/* ---------- 网卡 ---------- */
+.nic-tabs {
+  padding: 0 18px;
+}
+.nic-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.nic-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #94a3b8;
+}
+.nic-dot.on {
+  background: #16a34a;
+}
+.nic-pane {
+  padding-bottom: 4px;
+}
+.nic-head {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
   gap: 12px;
 }
-/* 大号时间与设置控件同一行、垂直居中；窄屏自动换行 */
+.nic-name {
+  color: #0f172a;
+  font-size: 14px;
+  font-weight: 600;
+}
+.nic-sub {
+  margin-top: 2px;
+  color: #94a3b8;
+  font-size: 12px;
+}
+.nic-foot {
+  padding: 0 18px 14px;
+}
+.nic-mode {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+}
+.nic-mode > span {
+  color: #334155;
+  font-size: 13px;
+  font-weight: 500;
+}
+.nic-fields {
+  display: grid;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+  max-width: 300px;
+  gap: 12px 14px;
+  margin-top: 14px;
+}
+.nic-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* ---------- 系统时间 ---------- */
+.time-card {
+  margin-bottom: 14px;
+}
 .time-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 16px 18px 12px;
+}
+.time-kicker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #64748b;
+  font-size: 13px;
+}
+.time-value {
+  margin-top: 4px;
+  color: #0f172a;
+  font-size: 28px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.4px;
+  line-height: 1.2;
+}
+.time-meta {
+  margin-top: 4px;
+  color: #94a3b8;
+  font-size: 12px;
+}
+.time-ntp {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 32px;
+  justify-content: flex-end;
+  gap: 8px;
 }
-.time-clock {
-  min-width: 240px;
+.ntp-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 500;
 }
-/* 表单项标签在卡片里占位，把整组下移，使输入框与左侧大号时间垂直居中对齐 */
-.time-clock-value {
-  font-size: 26px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.5px;
-  color: #0f172a;
-  line-height: 1.2;
+.time-ntp :deep(.el-input) {
+  width: 280px;
 }
-.time-clock-meta {
-  margin-top: 4px;
-  font-size: 12px;
-  color: #64748b;
-}
-.time-form {
+.time-manual {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 0 12px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 18px 14px;
 }
-.time-form :deep(.el-form-item) {
-  margin-bottom: 0;
+.time-manual-note {
+  color: #94a3b8;
+  font-size: 12px;
+  line-height: 1.5;
 }
-.time-form :deep(.el-form-item__label) {
+
+/* ---------- 核心参数：一次只展开一组 ---------- */
+.core-tabs {
+  padding: 0 18px;
+}
+.set-list {
+  padding: 4px 0 8px;
+}
+.set-row {
+  align-items: center;
+  gap: 16px;
+  min-height: 58px;
+  padding: 10px 0;
+  border-top: 1px solid #f1f5f9;
+}
+.set-row:first-child {
+  border-top: 0;
+}
+.set-text {
+  min-width: 0;
+}
+.set-name {
+  color: #0f172a;
+  font-size: 13px;
   font-weight: 500;
   line-height: 1.4;
-  margin-bottom: 4px;
 }
-.time-body > .gw-muted {
-  flex-basis: 100%;
-  line-height: 1.6;
+.set-hint {
+  margin-top: 2px;
+  color: #94a3b8;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.set-row :deep(.el-input) {
+  flex: 0 0 230px;
+  width: 230px;
+}
+.set-row :deep(.el-input-number) {
+  flex: 0 0 148px;
+  width: 148px;
+}
+/* 数字框内部的输入框跟着外层走，避免被上面的 230px 撑破边框 */
+.set-row :deep(.el-input-number .el-input) {
+  flex: 1 1 auto;
+  width: 100%;
+}
+.set-row :deep(.el-input-number .el-input__inner) {
+  text-align: left;
+}
+.set-row :deep(.el-switch) {
+  flex: none;
+}
+
+@media (max-width: 720px) {
+  .time-main,
+  .time-ntp,
+  .time-manual,
+  .nic-mode,
+  .set-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .time-ntp,
+  .time-manual {
+    justify-content: flex-start;
+  }
+  .time-ntp :deep(.el-input) {
+    width: 100%;
+  }
+  .nic-fields {
+    grid-template-columns: 1fr;
+  }
+  .set-row :deep(.el-input),
+  .set-row :deep(.el-input-number) {
+    flex-basis: auto;
+    width: 100%;
+  }
 }
 .dialog-form :deep(.el-form-item__content) {
   min-width: 0;

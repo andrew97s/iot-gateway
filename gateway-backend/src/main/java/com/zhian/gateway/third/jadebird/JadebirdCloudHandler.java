@@ -5,12 +5,7 @@ import cn.hutool.core.util.StrUtil;
 import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONArray;
 import com.alibaba.fastjson2.JSONObject;
-import com.zhian.gateway.common.constant.Constants;
 import com.zhian.gateway.common.core.domain.R;
-import com.zhian.gateway.common.exception.ServiceException;
-import com.zhian.gateway.common.utils.StringUtils;
-import com.zhian.gateway.common.utils.http.HttpUtils;
-import com.zhian.gateway.common.utils.uuid.SnowflakeIdWorker;
 import com.zhian.gateway.core.message.Message;
 import com.zhian.gateway.core.message.MsgProcessContext;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
@@ -19,23 +14,17 @@ import com.zhian.gateway.sys.service.IZaSysDeviceService;
 import com.zhian.gateway.sys.utils.MessageUtil;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.third.common.bo.ProcessInfo;
-import com.zhian.gateway.third.common.bo.SyncDevice;
-import com.zhian.gateway.third.common.constants.DeviceType;
-import com.zhian.gateway.third.common.util.DeviceUtil;
 import com.zhian.gateway.third.jadebird.util.JBApiUtil;
 import com.zhian.gateway.third.jadebird.util.JbProtocolParser;
-import com.zhian.gateway.third.jadebird.vo.BaseResponseInfo;
 import com.zhian.gateway.third.jadebird.vo.Facility;
 import com.zhian.gateway.third.jadebird.vo.MonitorMsg;
 import com.zhian.gateway.third.vo.ControlVo;
-import com.zhian.gateway.third.vo.MqMessage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
 
 /**
  * 青鸟云平台对接处理器，通过HTTP接口接收消息 TODO
@@ -43,17 +32,8 @@ import java.util.concurrent.TimeUnit;
 @Component
 @Slf4j
 public class JadebirdCloudHandler extends BasePlatformHandler {
-    /**
-     * The constant PLATFORM_NAME.
-     */
     public static final String PLATFORM_NAME = "jb";
-    /**
-     * The constant PROTOCOL_NAME.
-     */
     public static final String PROTOCOL_NAME = "jb";
-    /**
-     * The constant JB_API.
-     */
     private static JBApiUtil JB_API;
     @Autowired
     private IZaSysDeviceService deviceService;
@@ -122,13 +102,13 @@ public class JadebirdCloudHandler extends BasePlatformHandler {
      * @return
      */
     @Override
-    public ProcessInfo doProcessMsg(Object msgObj) {
+    public void doProcessMsg(Object msgObj) {
         MonitorMsg monitorMsg = JSONObject.parseObject(msgObj.toString(), MonitorMsg.class);
         ZaSysDevice sysDevice = JbProtocolParser.requireDevice(monitorMsg.getFacility(), getPlatform());
 
         if (sysDevice == null) {
             log.error("处理青鸟云设备失败,注册设备失败!");
-            return null;
+            return;
         }
 
         MessageUtil.setDevice(sysDevice);
@@ -138,7 +118,6 @@ public class JadebirdCloudHandler extends BasePlatformHandler {
         List<Message> msgList = JbProtocolParser.extractMessage(sysDevice, monitorMsg);
 
         MsgProcessContext.addMsg(msgList);
-        return null;
     }
 
     private void syncAllIfNeeded(ZaSysPlatform platform, int currentPage) {

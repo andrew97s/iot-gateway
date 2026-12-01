@@ -93,4 +93,7 @@ public class ZaSysDevice extends BaseEntity
     private Integer syncTotal;
     @ApiModelProperty(hidden = true)
     private String syncLabel;
+    /** 最近一次设备档案同步消息，供页面打开同步记录 */
+    @ApiModelProperty(hidden = true)
+    private Long syncMessageId;
 }

@@ -125,7 +125,7 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
     }
 
     @Override
-    public ProcessInfo doProcessMsg(String hkEvent) {
+    public void doProcessMsg(String hkEvent) {
         // TODO 海康事件对象过于复杂-此处直接解析成JSON(需后期封装对应VO处理)
         JSONObject event = JSON.parseObject(hkEvent);
 
@@ -140,7 +140,7 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
             device = deviceService.selectZaSysDeviceByCode(deviceCode, "hikvision");
             if (device == null) {
                 log.warn("海康事件处理失败,设备(code:{})不存在!", deviceCode);
-                return null;
+                return;
             }
         } else {
             log.warn("海康事件处理失败,消息未提取到有效设备编码字段!");
@@ -181,10 +181,9 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
                 msgType = MsgConstants.MSG_TYPE_ALARM;
             }
 
-            return ProcessInfo.newInstance(device, hkEvent, msgType, msgList);
+            ProcessInfo.newInstance(device, hkEvent, msgType, msgList);
         }
 
-        return null;
     }
 
     public static String findValue(Object json, String key) {

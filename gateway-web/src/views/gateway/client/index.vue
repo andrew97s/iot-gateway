@@ -41,7 +41,7 @@
       <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
     </el-row>
 
-    <el-table :data="clientList" v-loading="loading" @selection-change="handleSelectionChange">
+    <el-table :data="clientList" max-height="calc(100vh - 280px)" v-loading="loading" @selection-change="handleSelectionChange">
       <el-table-column align="center" type="selection" width="55" />
       <el-table-column align="center" label="名称" prop="name" />
       <el-table-column align="center" label="代码" prop="code" />

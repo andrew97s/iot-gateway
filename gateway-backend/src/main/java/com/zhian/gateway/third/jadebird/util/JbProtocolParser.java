@@ -15,6 +15,7 @@ import com.zhian.gateway.core.message.MsgProcessContext;
 import com.zhian.gateway.core.message.TelemetryPayload;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
 import com.zhian.gateway.framework.cache.RedisCache;
+import com.zhian.gateway.presence.DevicePresenceService;
 import com.zhian.gateway.sys.domain.*;
 import com.zhian.gateway.sys.mapper.ZaAlarmTypeMapper;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
@@ -108,7 +109,7 @@ public class JbProtocolParser {
                 ctlDevice = DeviceUtil.syncDevice(syncDevice);
             }
             //当前是主机设备
-            if (mf.getFacilitiesTypeCode() == 1) {
+            if (mf.getFacilitiesTypeCode() == 1 && !fsn.contains(" ") && !fsn.contains("-")) {
                 return ctlDevice;
             }
         }
@@ -122,6 +123,15 @@ public class JbProtocolParser {
 
         ZaSysDevice componentDevice = deviceService.selectZaSysDeviceByCode(code, net);
         if (componentDevice == null) {
+            //更新无线设备网关
+            if(mf.isWireless() && StringUtils.isNotEmpty(net)){
+                componentDevice = deviceService.selectZaSysDeviceByCode(code, null);
+                if(componentDevice != null && (componentDevice.getNet() == null || !componentDevice.getNet().equalsIgnoreCase(net))){
+                    componentDevice.setNet(net);
+                    deviceService.updateZaSysDevice(componentDevice);
+                    return componentDevice;
+                }
+            }
             // 同步设备信息
             SyncDevice syncDevice = SyncDevice.builder()
                     .id(mf.getId())
@@ -205,9 +215,10 @@ public class JbProtocolParser {
 
         // 解析心跳数据中的业务监测数据
         if (StrUtil.equals(event, "heartbeat")) {
-            // TODO 处理心跳时间
-
-
+            if (device != null && device.getId() != null) {
+                SpringUtils.getBean(DevicePresenceService.class)
+                        .heartbeat(device, "收到心跳");
+            }
             Facility mf = msg.getFacility();
 
             // 更新设备状态
@@ -295,8 +306,8 @@ public class JbProtocolParser {
             //恢复无线设备的故障状态
             if (StrUtil.equals(device.getOnline(), "0")) {
                 log.info("无线设备{}空包数据已被同步为在线状态!", device.getCode());
-                device.setOnline("1");
-                SpringUtils.getBean(IZaSysDeviceService.class).updateZaSysDevice(device);
+                SpringUtils.getBean(com.zhian.gateway.presence.DevicePresenceService.class)
+                        .explicitOnline(device, "空包恢复在线", true);
             }
         }
 

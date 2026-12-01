@@ -16,6 +16,7 @@ import java.io.IOException;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * RabbitMQ连接工具
@@ -27,10 +28,19 @@ public class RabbitMqUtil {
     public static final int DEFAULT_PREFETCH = 50;
 
     /**
-     * 连接池，key = ip|port|vhost|username
+     * 连接池，key = ip|port|vhost|username。
+     * 同一地址的连接在推送通道、连接测试和插件订阅之间共用，按引用计数关闭：
+     * 谁借走谁归还，最后一个归还的才真正断开，避免测试或停用一个通道时把别人的连接关掉。
      */
     private static final Map<String, Connection> CONN_MAP = new ConcurrentHashMap<>();
+    private static final Map<String, AtomicInteger> CONN_REFS = new ConcurrentHashMap<>();
+    /** 同一地址的借出与归还串行执行，避免并发建出两条连接 */
+    private static final Map<String, Object> CONN_LOCKS = new ConcurrentHashMap<>();
     private static volatile Exception exception;
+
+    private static Object lock(String key) {
+        return CONN_LOCKS.computeIfAbsent(key, k -> new Object());
+    }
 
     public static Exception getException() {
         return exception;
@@ -59,55 +69,62 @@ public class RabbitMqUtil {
 
     public static Connection getConnection(String ip, Integer port, String vhost, String username, String password) {
         String key = connectionKey(ip, port, vhost, username);
-        Connection cached = CONN_MAP.get(key);
-        if (cached != null && cached.isOpen()) {
-            return cached;
-        }
-        if (cached != null) {
-            CONN_MAP.remove(key, cached);
-            closeQuietly(cached);
-        }
+        synchronized (lock(key)) {
+            Connection cached = CONN_MAP.get(key);
+            if (cached != null && cached.isOpen()) {
+                // 复用已有连接，同时记一次占用
+                CONN_REFS.computeIfAbsent(key, k -> new AtomicInteger()).incrementAndGet();
+                return cached;
+            }
+            if (cached != null) {
+                CONN_MAP.remove(key, cached);
+                closeQuietly(cached);
+            }
 
-        int actualPort = port == null ? DEFAULT_PORT : port;
-        String actualVhost = (vhost == null || vhost.isEmpty()) ? "/" : vhost;
-        log.info("创建rabbitmq连接: {}:{}@{}", ip, actualPort, actualVhost);
-        try {
-            ConnectionFactory factory = new ConnectionFactory();
-            factory.setHost(ip);
-            factory.setPort(actualPort);
-            factory.setVirtualHost(actualVhost);
-            factory.setUsername(username);
-            factory.setPassword(password);
-            factory.setAutomaticRecoveryEnabled(true);
-            factory.setTopologyRecoveryEnabled(true);
-            factory.setNetworkRecoveryInterval(5000);
-            factory.setRequestedHeartbeat(30);
-            factory.setConnectionTimeout(10_000);
-            factory.setHandshakeTimeout(10_000);
+            int actualPort = port == null ? DEFAULT_PORT : port;
+            String actualVhost = (vhost == null || vhost.isEmpty()) ? "/" : vhost;
+            log.info("创建rabbitmq连接: {}:{}@{}", ip, actualPort, actualVhost);
+            Connection connection;
+            try {
+                ConnectionFactory factory = new ConnectionFactory();
+                factory.setHost(ip);
+                factory.setPort(actualPort);
+                factory.setVirtualHost(actualVhost);
+                factory.setUsername(username);
+                factory.setPassword(password);
+                factory.setAutomaticRecoveryEnabled(true);
+                factory.setTopologyRecoveryEnabled(true);
+                factory.setNetworkRecoveryInterval(5000);
+                factory.setRequestedHeartbeat(30);
+                factory.setConnectionTimeout(10_000);
+                factory.setHandshakeTimeout(10_000);
 
-            Connection connection = factory.newConnection();
-            if (connection instanceof Recoverable) {
-                ((Recoverable) connection).addRecoveryListener(new RecoveryListener() {
-                    @Override
-                    public void handleRecovery(Recoverable recoverable) {
-                        log.info("RabbitMQ 连接已恢复: {}", key);
-                    }
+                connection = factory.newConnection();
+                if (connection instanceof Recoverable) {
+                    ((Recoverable) connection).addRecoveryListener(new RecoveryListener() {
+                        @Override
+                        public void handleRecovery(Recoverable recoverable) {
+                            log.info("RabbitMQ 连接已恢复: {}", key);
+                        }
 
-                    @Override
-                    public void handleRecoveryStarted(Recoverable recoverable) {
-                        log.warn("RabbitMQ 开始恢复连接: {}", key);
-                    }
-                });
+                        @Override
+                        public void handleRecoveryStarted(Recoverable recoverable) {
+                            log.warn("RabbitMQ 开始恢复连接: {}", key);
+                        }
+                    });
+                }
+            } catch (Exception e) {
+                exception = e;
+                log.error("创建MQ连接失败：{}", e.getMessage(), e);
+                return null;
             }
             Connection previous = CONN_MAP.put(key, connection);
             if (previous != null && previous != connection) {
                 closeQuietly(previous);
             }
+            // 新连接只属于本次借用者，旧连接上残留的计数作废
+            CONN_REFS.put(key, new AtomicInteger(1));
             return connection;
-        } catch (Exception e) {
-            exception = e;
-            log.error("创建MQ连接失败：{}", e.getMessage(), e);
-            return null;
         }
     }
 
@@ -220,23 +237,56 @@ public class RabbitMqUtil {
      */
     public static boolean close(String ip) {
         boolean closed = false;
-        for (Map.Entry<String, Connection> entry : CONN_MAP.entrySet()) {
-            if (entry.getKey().equals(ip) || entry.getKey().startsWith(ip + "|")) {
-                closeQuietly(entry.getValue());
-                CONN_MAP.remove(entry.getKey(), entry.getValue());
+        for (String key : CONN_MAP.keySet()) {
+            if (key.equals(ip) || key.startsWith(ip + "|")) {
+                // 按地址关闭是强制清理，不管还有谁在用
+                closeByKey(key, true);
                 closed = true;
             }
         }
         return closed;
     }
 
+    /**
+     * 归还一次连接占用；仍有其他使用者时保持连接，最后一个归还者才真正断开。
+     */
     public static boolean closeByKey(String key) {
-        Connection connection = CONN_MAP.remove(key);
-        if (connection != null) {
-            log.info("关闭RabbitMQ连接 {}", key);
-            closeQuietly(connection);
+        return closeByKey(key, false);
+    }
+
+    private static boolean closeByKey(String key, boolean force) {
+        if (key == null) {
+            return true;
         }
-        return true;
+        synchronized (lock(key)) {
+            if (!force) {
+                AtomicInteger refs = CONN_REFS.get(key);
+                if (refs != null && refs.decrementAndGet() > 0) {
+                    return true;
+                }
+            }
+            CONN_REFS.remove(key);
+            Connection connection = CONN_MAP.remove(key);
+            if (connection != null) {
+                log.info("关闭RabbitMQ连接 {}", key);
+                closeQuietly(connection);
+            }
+            return true;
+        }
+    }
+
+    /** 测试用：把一条现成的连接登记为已被占用一次 */
+    static void retain(String key, Connection connection) {
+        synchronized (lock(key)) {
+            CONN_MAP.put(key, connection);
+            CONN_REFS.put(key, new AtomicInteger(1));
+        }
+    }
+
+    /** 测试用：当前占用次数，未登记返回 0 */
+    static int usages(String key) {
+        AtomicInteger refs = CONN_REFS.get(key);
+        return refs == null ? 0 : refs.get();
     }
 
     public static void closeQuietly(Channel channel) {

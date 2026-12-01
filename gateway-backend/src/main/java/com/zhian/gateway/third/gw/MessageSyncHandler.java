@@ -257,7 +257,8 @@ public class MessageSyncHandler implements ThirdHandler {
     }
 
     /**
-     * 测试指定上级平台连通性：临时创建通道并探测，不发送业务数据
+     * 测试指定上级平台连通性：临时创建通道并探测，不发送业务数据。
+     * 探测结束后只归还这一次占用；MQ 连接是按地址共用的，不能把正在推送的连接一起关掉。
      */
     public UpstreamPushResult testUpstream(ZaSysUpstream upstream) {
         UpstreamPushResult result = newResult(upstream);

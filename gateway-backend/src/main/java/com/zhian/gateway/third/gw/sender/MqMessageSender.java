@@ -99,6 +99,7 @@ public class MqMessageSender implements MessageSender {
     public boolean stop() {
         RabbitMqUtil.closeQuietly(channel);
         if (mqConnectionKey != null) {
+            // 连接按地址共用，这里只归还本通道的占用；仍有推送或连接测试在用时不会真正断开
             RabbitMqUtil.closeByKey(mqConnectionKey);
         }
         channel = null;

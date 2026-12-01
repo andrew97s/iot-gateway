@@ -143,3 +143,32 @@ INSERT IGNORE INTO za_monitor_type (id, code, name, value_type, unit, enum_optio
  (309, 'temperature', '温度',     'linear', '℃',  NULL, '[{"alias":"temperature"}]', '1', NOW());
 
 -- 注意：示例 aliases 中省略 pfCode 表示对所有插件生效（如 signal 的 rssi 别名）。
+
+-- ------------------------------------------------------------
+-- 8. 设备在线能力与在线/离线历史
+--    heartbeat：1 有心跳，0 无心跳
+--    report_offline：1 会主动上报离线，0 不会
+--    status：1 在线，0 离线
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS za_device_presence (
+  device_id        BIGINT      NOT NULL                COMMENT '设备ID',
+  heartbeat        CHAR(1)                             COMMENT '1有心跳 0无心跳',
+  report_offline   CHAR(1)                             COMMENT '1会主动上报离线 0不会',
+  timeout_sec      INT                                 COMMENT '心跳超时秒，空则默认3600',
+  last_signal_time DATETIME                            COMMENT '最近一次心跳或报文时间',
+  update_time      DATETIME                            COMMENT '更新时间',
+  PRIMARY KEY (device_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='设备在线能力';
+
+CREATE TABLE IF NOT EXISTS za_device_presence_log (
+  id          BIGINT       NOT NULL                COMMENT '主键',
+  device_id   BIGINT       NOT NULL                COMMENT '设备ID',
+  device_code VARCHAR(64)                          COMMENT '设备编码',
+  net         VARCHAR(64)                          COMMENT '网关编码',
+  status      CHAR(1)      NOT NULL                COMMENT '1在线 0离线',
+  reason      VARCHAR(255) NOT NULL                COMMENT '变化原因',
+  occur_time  DATETIME     NOT NULL                COMMENT '发生时间',
+  PRIMARY KEY (id),
+  KEY idx_presence_log_device (device_id, occur_time)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='设备在线离线历史';
+

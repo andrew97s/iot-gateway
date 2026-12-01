@@ -9,7 +9,6 @@ import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
 import com.zhian.gateway.third.dahua.vo.DahuaAlarmVo;
 import com.zhian.gateway.third.dahua.vo.IccAlarmMsg;
-import com.zhian.gateway.third.vo.MqMessage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -35,9 +34,16 @@ public class DahuaInnerApi {
     @Autowired
     private IZaSysDeviceService deviceService;
 
-    /** 服务端口 **/
+    /**
+     * 服务端口
+     */
     public static Integer wsPort;
 
+    /**
+     * Sets ws port.
+     *
+     * @param wsPort the ws port
+     */
     @Value("${zhian.server.port}")
     public void setWsPort(Integer wsPort) {
         this.wsPort = wsPort;
@@ -45,19 +51,21 @@ public class DahuaInnerApi {
 
     /**
      * 大华告警
-     * @param deviceID
-     * @param dhClientID
-     * @param alarmType
-     * @param multipartFile
+     *
+     * @param deviceID      the device id
+     * @param dhClientID    the dh client id
+     * @param alarmType     the alarm type
+     * @param multipartFile the multipart file
+     * @return the r
      */
     @PostMapping("/jz")
     public R alarmInfo(@RequestParam("deviceID") String deviceID,
-                                @RequestParam("dhClientID") String dhClientID,
-                                @RequestParam("alarmType") Integer alarmType,
-                                @RequestPart("eventImage") MultipartFile multipartFile) {
-        log.info("----接收到[大华告警]告警消息 : deviceID[{}],alarmType[{}]",  deviceID, alarmType);
+                       @RequestParam("dhClientID") String dhClientID,
+                       @RequestParam("alarmType") Integer alarmType,
+                       @RequestPart("eventImage") MultipartFile multipartFile) {
+        log.info("----接收到[大华告警]告警消息 : deviceID[{}],alarmType[{}]", deviceID, alarmType);
 
-        if(alarmType == null || alarmType == 0){
+        if (alarmType == null || alarmType == 0) {
             return R.error("信息有误");
         }
 
@@ -69,7 +77,7 @@ public class DahuaInnerApi {
         }
          */
 
-        DisruptorUtil.push(()->{
+        DisruptorUtil.push(() -> {
             DahuaAlarmVo dahuaAlarmVo = new DahuaAlarmVo();
             dahuaAlarmVo.setAlarmType(alarmType);
             //dahuaAlarmVo.setComment(alarmTypeEm.getName());
@@ -78,7 +86,7 @@ public class DahuaInnerApi {
 
             log.info("图片{}", dahuaAlarmVo.getAlarmImage());
             ZaSysDevice zaSysDevice = deviceService.selectZaSysDeviceByCode(deviceID, null);
-            if(zaSysDevice == null){
+            if (zaSysDevice == null) {
                 log.error("大华摄像机{}-{}未注册", deviceID, dhClientID);
                 return;
             }
@@ -86,9 +94,7 @@ public class DahuaInnerApi {
             dahuaAlarmVo.setCode(zaSysDevice.getCode());
             dahuaAlarmVo.setIp(zaSysDevice.getIp());
 
-            MqMessage.Facility facility = MqMessage.createFacility(zaSysDevice);
-            MqMessage message = MqMessage.createAlarm(zaSysDevice.getId(), dhSdkHandler.getProtocol(), facility, alarmType+"", JSONObject.toJSONString(dahuaAlarmVo));
-            dhSdkHandler.consumeMsg(message);
+            dhSdkHandler.processMsg(dahuaAlarmVo);
         });
 
         return R.error(0, "告警成功");
@@ -96,19 +102,20 @@ public class DahuaInnerApi {
 
     /**
      * 保存图片
+     *
      * @param multipartFile
      * @param dhClientID
      * @param alarmType
      * @return
      */
-    private String saveImage(MultipartFile multipartFile, String dhClientID, Integer alarmType){
-        if(multipartFile == null || multipartFile.isEmpty()) {
+    private String saveImage(MultipartFile multipartFile, String dhClientID, Integer alarmType) {
+        if (multipartFile == null || multipartFile.isEmpty()) {
             log.info("大华告警没有图片");
             return null;
         }
 
         String basePath = ZhianConfig.getProfile();
-        File f = new File(basePath+"/dahua");
+        File f = new File(basePath + "/dahua");
         if (!f.exists()) {
             f.mkdirs();
         }
@@ -116,8 +123,8 @@ public class DahuaInnerApi {
             String strFileName = "/dahua/" + dhClientID + "_" + alarmType + ".jpg";
             multipartFile.transferTo(new File(basePath + strFileName));
             //return  "http://" + IpUtils.getHostIp() +":"+ wsPort + Constants.RESOURCE_PREFIX + strFileName;
-            return  Constants.RESOURCE_PREFIX + strFileName;
-        }catch (Exception e){
+            return Constants.RESOURCE_PREFIX + strFileName;
+        } catch (Exception e) {
             e.printStackTrace();
         }
         return null;
@@ -125,16 +132,16 @@ public class DahuaInnerApi {
 
     /**
      * 接收ICC平台上报的告警消息
-     * @return
+     *
+     * @param msgStr the msg str
+     * @return the r
      */
     @PostMapping("icc")
-    public R iccMsg(@RequestBody String msgStr){
-        log.info("----接收到[大华ICC平台的]告警消息 : {}",  msgStr);
+    public R iccMsg(@RequestBody String msgStr) {
+        log.info("----接收到[大华ICC平台的]告警消息 : {}", msgStr);
 
         IccAlarmMsg alarmMsg = JSONObject.parseObject(msgStr, IccAlarmMsg.class);
-        DisruptorUtil.push(()->{
-            dhIccHandler.processMsg(alarmMsg);
-        });
+        DisruptorUtil.push(() -> dhIccHandler.processMsg(alarmMsg));
 
         return R.error(0, "已接收到消息");
     }

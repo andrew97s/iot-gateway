@@ -12,6 +12,7 @@ import com.zhian.gateway.consts.DeviceTypeEnum;
 import com.zhian.gateway.consts.DictValue;
 import com.zhian.gateway.core.message.MsgProcessContext;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
+import com.zhian.gateway.presence.DevicePresenceService;
 import com.zhian.gateway.sys.domain.ZaAlarmType;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysPlatform;
@@ -60,15 +61,7 @@ public class JadebirdDetectorHandler extends BasePlatformHandler {
             //判断是否离线
             if (last == null || last + OFFLINE_HOURS * 3600 * 1000 < System.currentTimeMillis()) {
                 log.info("青瞳{}已离线，将推送离线告警，并将设备标识为离线状态", zaSysDevice.getCode());
-                // 推送离线消息
-                MsgProcessContext.addMsg(
-                        MessageBuilder.buildDeviceState(
-                                zaSysDevice , "0" , "心跳超时"
-                        )
-                );
-                //更新状态
-                zaSysDevice.setOnline(DictValue.DEVICE_OFFLINE);
-                deviceService.updateZaSysDevice(zaSysDevice);
+                SpringUtils.getBean(DevicePresenceService.class).heartbeatLost(zaSysDevice, "心跳超时");
             }
         }
         return DeviceSyncInfo.success(1);
@@ -104,12 +97,12 @@ public class JadebirdDetectorHandler extends BasePlatformHandler {
      * @return
      */
     @Override
-    public ProcessInfo doProcessMsg(Object msgObj) {
+    public void doProcessMsg(Object msgObj) {
         log.info("青瞳消息: {}", JSON.toJSONString(msgObj));
         DetectorMsg detectorMsg = (msgObj instanceof DetectorMsg) ?
                 ((DetectorMsg) msgObj) : JSONObject.parseObject(msgObj.toString(), DetectorMsg.class);
         if (detectorMsg == null || StringUtils.isEmpty(detectorMsg.getMsg())) {
-            return null;
+            return;
         }
 
         List<MqMessage> msgList = new ArrayList<>();
@@ -139,7 +132,6 @@ public class JadebirdDetectorHandler extends BasePlatformHandler {
             default:
                 log.error("不支持青瞳消息类型: {}", detectorMsg.getType());
         }
-        return null;
     }
 
     /**
@@ -324,6 +316,8 @@ public class JadebirdDetectorHandler extends BasePlatformHandler {
                     .typeCode(DeviceTypeEnum.WGP.getCode())
                     .pfCode(zaSysPlatform.getCode())
                     .wireless("0")
+                    .heartbeat(Boolean.TRUE)
+                    .heartbeatTimeoutSec(OFFLINE_HOURS * 3600)
                     .ip(ip)
                     .remark(detectorMsg.getMsg())
                     .build();

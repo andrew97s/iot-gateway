@@ -18,7 +18,7 @@
     <!-- 类型表格 -->
     <div class="gw-card">
       <div class="gw-card-body no-pad">
-        <el-table :data="list" v-loading="loading">
+        <el-table :data="list" max-height="calc(100vh - 280px)" v-loading="loading">
           <el-table-column label="告警类别" width="110" align="center">
             <template #default="scope">
               <el-tag :type="levelTag(scope.row.type)" size="small">{{ levelLabel(scope.row.type) }}</el-tag>

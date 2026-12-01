@@ -16,7 +16,9 @@ import com.zhian.gateway.sys.domain.ZaSysPlatform;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.third.common.bo.DeviceSyncInfo;
 import com.zhian.gateway.third.common.bo.ProcessInfo;
+import com.zhian.gateway.third.common.bo.SyncDevice;
 import com.zhian.gateway.third.common.constants.DeviceType;
+import com.zhian.gateway.third.common.util.DeviceUtil;
 import com.zhian.gateway.third.video.VideoHelper;
 import com.zhian.gateway.third.video.vo.LiveQingResult;
 import com.zhian.gateway.third.video.vo.ZaFacility;
@@ -147,7 +149,24 @@ public class LiveQingHandler extends BasePlatformHandler {
      */
     private ZaSysDevice sync(ZaFacility gateway) {
         //先同步网关设备本身
-        ZaSysDevice netDevice = videoHelper.syncGateway(gateway, PLATFORM_NAME);
+        //先同步网关设备本身
+        JSONObject rs = new JSONObject();
+        rs.put("ip", gateway.getPropIp());
+        rs.put("port", gateway.getPropPort());
+        rs.put("username", gateway.getPropUsername());
+        rs.put("password", gateway.getPropPassword());
+
+        SyncDevice syncDevice = SyncDevice.builder()
+                .code(gateway.getFacilityCode())
+                .name(gateway.getPosition())
+                .ip(gateway.getPropIp())
+                .net(gateway.getFacilityCode())
+                .typeCode(DeviceType.VAG)
+                .pfCode(getPlatform())
+                .wireless("1")
+                .remark(rs.toJSONString())
+                .build();
+        ZaSysDevice netDevice = DeviceUtil.syncDevice(syncDevice);
 
         String token = getToken(netDevice);
         if (token == null) {
@@ -179,17 +198,19 @@ public class LiveQingHandler extends BasePlatformHandler {
             String ip = row.getString(LiveQingConst.FIELD_IP);
             String code = StringUtils.isEmpty(ip) ? gateway.getFacilityCode() + "_" + row.getString(LiveQingConst.FIELD_CHANNEL) : ip.replaceAll("\\.", "");
             String name = gateway.getPosition() + "_" + (StringUtils.isEmpty(ip) ? row.getString(LiveQingConst.FIELD_CHANNEL) : ip);
-            ZaSysDevice zaSysDevice = videoHelper.syncCamera(gateway, PLATFORM_NAME, code, name, ip, row.toJSONString());
 
-            facility.setWireless(false);
-            facility.setType(DeviceType.CAMERA);
-            facility.setCode(zaSysDevice.getCode());
-            facility.setName(zaSysDevice.getName());
-            facility.setChn(row.getInteger(LiveQingConst.FIELD_CHANNEL));
-            facility.setNet(gateway.getFacilityCode());
-
-            MsgProcessContext.addMsg(
-                    MessageBuilder.buildDevice(zaSysDevice , MessageConstants.MSG_TYPE_DEVICE_ADD , "主动同步发现")
+            DeviceUtil.syncDevice(
+                    SyncDevice.builder()
+                            .code(code)
+                            .name(name)
+                            .ip(row.getString(LiveQingConst.FIELD_IP))
+                            .net(gateway.getFacilityCode())
+                            .typeCode(DeviceType.CAMERA)
+                            .channel(row.getString(LiveQingConst.FIELD_CHANNEL))
+                            .pfCode(getPlatform())
+                            .wireless("1")
+                            .remark(row.toJSONString())
+                            .build()
             );
         }
         return netDevice;
@@ -298,14 +319,12 @@ public class LiveQingHandler extends BasePlatformHandler {
      * @return
      */
     @Override
-    public ProcessInfo doProcessMsg(Object msgObj) {
+    public void doProcessMsg(Object msgObj) {
         if (!isAlive()) {
             log.error("视频网关{}插件暂时停止", zaSysPlatform.getCode());
         } else {
             log.info("收到消息： {}", msgObj);
         }
-
-        return null;
     }
 
 }

@@ -9,6 +9,8 @@ import com.zhian.gateway.sys.domain.ZaSysPlatform;
 import com.zhian.gateway.third.PluginHealthResult;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.third.common.bo.ProcessInfo;
+import com.zhian.gateway.third.common.bo.SyncDevice;
+import com.zhian.gateway.third.common.util.DeviceUtil;
 import com.zhian.gateway.third.utils.SerialPortUtil;
 import com.zhian.gateway.third.video.roc.RocHandler;
 import com.zhian.gateway.third.video.roc.event.RocFaceEvent;
@@ -88,40 +90,16 @@ public class RocV2Handler extends BasePlatformHandler<Object> {
     public synchronized void syncModuleDevice() {
         String sn = FmConnector.getSn();
 
-        ZaSysDevice sysDevice = deviceService.selectByCode(sn, PLATFORM_NAME);
-        if (sysDevice == null) {
-            sysDevice = new ZaSysDevice();
-            sysDevice.setType(PLATFORM_NAME);
-            sysDevice.setOnline("1");
-            sysDevice.setIp(platform.getIp());
-            sysDevice.setCode(sn);
-            // sysDevice.setNet(PLATFORM_NAME);
-            sysDevice.setName("人脸识别模块V2(" + sn + ")");
-            sysDevice.setPfCode(PLATFORM_NAME);
-            sysDevice.setModel("roc_v2");
-            sysDevice.setWireless("0");
-            deviceService.insertZaSysDevice(sysDevice);
-        } else if (!sysDevice.getIp().equalsIgnoreCase(platform.getIp())) {
-            sysDevice.setIp(platform.getIp());
-            deviceService.updateZaSysDevice(sysDevice);
-        }
-
-        //推送设备信息
-        MqMessage.Facility facility = new MqMessage.Facility();
-        facility.setType(sysDevice.getType());
-        facility.setPfCode(getPlatform());
-        facility.setCode(sysDevice.getCode());
-        facility.setName(sysDevice.getName());
-        facility.setModel(sysDevice.getModel());
-        facility.setNet(sysDevice.getNet());
-        facility.setWireless(sysDevice.getWireless() != null && sysDevice.getWireless().equalsIgnoreCase("1"));
-        facility.setOnLine(sysDevice.getOnline() != null && sysDevice.getOnline().equalsIgnoreCase("1"));
-        MqMessage message = MqMessage.createDevice(sysDevice.getId(), getProtocol(), facility, sysDevice.getRemark());
-        message.setEventType(MqMessage.DEVICE_ADD);
-        log.info("同步人脸模块设备信息至消安...");
-        consumeMsg(message);
-
-        moduleDevice = sysDevice;
+        SyncDevice syncDevice = SyncDevice.builder()
+                .code(sn)
+                .name("人脸识别模块V2(" + sn + ")")
+                .net(null)
+                .model("roc_v2")
+                .pfCode(getPlatform())
+                .ip(platform.getIp())
+                .wireless("0")
+                .build();
+        moduleDevice = DeviceUtil.syncDevice(syncDevice);
     }
 
     @Override
@@ -140,7 +118,7 @@ public class RocV2Handler extends BasePlatformHandler<Object> {
      *
      * @param msgObj the msg obj
      */
-    public ProcessInfo doProcessMsg(Object msgObj) {
+    public void doProcessMsg(Object msgObj) {
         throw new UnsupportedOperationException("人脸识别模块V2暂不支持事件回调!");
     }
 

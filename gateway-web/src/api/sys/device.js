@@ -42,6 +42,15 @@ export function getDeviceAlarms(id) {
   })
 }
 
+// 分页查询设备在线、离线历史，并返回当前状态起始时间
+export function getDevicePresence(id, query) {
+  return request({
+    url: `/sys/device/${id}/presence`,
+    method: 'get',
+    params: query
+  })
+}
+
 // 新增设备管理
 export function addDevice(data) {
   return request({

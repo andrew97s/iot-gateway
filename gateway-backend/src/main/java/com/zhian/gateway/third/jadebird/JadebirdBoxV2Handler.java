@@ -115,7 +115,7 @@ public class JadebirdBoxV2Handler extends BasePlatformHandler<BoxMsg> {
     }
 
     @Override
-    public ProcessInfo doProcessMsg(BoxMsg boxMsg) {
+    public void doProcessMsg(BoxMsg boxMsg) {
         String msg = boxMsg.getMsg();
         // 心跳
         if (boxMsg.getType().equalsIgnoreCase(BoxMsg.TYPE_HEARTBEAT)) {
@@ -146,12 +146,9 @@ public class JadebirdBoxV2Handler extends BasePlatformHandler<BoxMsg> {
 
 
             MessageUtil.setDevice(sysDevice);
-            return null;
         } else {
             log.error("不支持云盒消息类型: {}", boxMsg.getType());
         }
-
-        return null;
     }
 
     /**

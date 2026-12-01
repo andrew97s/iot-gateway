@@ -90,7 +90,7 @@ public class OviPlatformHandler extends BasePlatformHandler<Map<String,String>> 
     }
 
     @Override
-    public ProcessInfo doProcessMsg(Map<String,String> request) {
+    public void doProcessMsg(Map<String,String> request) {
         // 解析request
         OviData oviData = OviData.newInstance(request);
         // 同步&查询对应设备数据
@@ -136,7 +136,7 @@ public class OviPlatformHandler extends BasePlatformHandler<Map<String,String>> 
             msgList.add(mqMessage);
         }
 
-        return ProcessInfo.newInstance(device, JSON.toJSONString(request) , msgType , msgList);
+        ProcessInfo.newInstance(device, JSON.toJSONString(request) , msgType , msgList);
     }
 
     private MqMessage.Facility extractFacility(ZaSysDevice device , Map<String,String> request) {

@@ -17,7 +17,7 @@
     <!-- 类型表格 -->
     <div class="gw-card">
       <div class="gw-card-body no-pad">
-        <el-table :data="list" v-loading="loading">
+        <el-table :data="list" max-height="calc(100vh - 280px)" v-loading="loading">
           <el-table-column label="类型编码" width="180">
             <template #default="scope">
               <span class="gw-mono" style="font-weight: 600">{{ scope.row.code }}</span>

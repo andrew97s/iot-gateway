@@ -7,6 +7,7 @@ import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONObject;
 import com.zhian.gateway.common.constant.Constants;
 import com.zhian.gateway.common.core.domain.R;
+import com.zhian.gateway.common.utils.spring.SpringUtils;
 import com.zhian.gateway.consts.DictValue;
 import com.zhian.gateway.core.message.AlarmPayload;
 import com.zhian.gateway.core.message.Message;
@@ -16,6 +17,7 @@ import com.zhian.gateway.core.message.builder.MessageBuilder;
 import com.zhian.gateway.sys.domain.ZaAlarmType;
 import com.zhian.gateway.sys.domain.ZaMonitorType;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
+import com.zhian.gateway.presence.DevicePresenceService;
 import com.zhian.gateway.sys.domain.ZaSysPlatform;
 import com.zhian.gateway.sys.utils.MessageUtil;
 import com.zhian.gateway.third.common.BasePlatformHandler;
@@ -129,16 +131,13 @@ public class MkHandler extends BasePlatformHandler<Object> {
     }
 
     @Override
-    public ProcessInfo doProcessMsg(Object msg) {
+    public void doProcessMsg(Object msg) {
         if (msg instanceof MkV3Msg) {
             processV3Msg((MkV3Msg) msg);
-            return null;
         }
         if (msg instanceof MkJBMsg) {
             processJbMsg((MkJBMsg) msg);
-            return null;
         }
-        return null;
     }
 
     @Override
@@ -350,6 +349,8 @@ public class MkHandler extends BasePlatformHandler<Object> {
                         .model(model)
                         .wireless(Constants.YES)
                         .online(DictValue.DEVICE_ONLINE)
+                        .heartbeat(Boolean.TRUE)
+                        .heartbeatTimeoutSec(heartbeatTimeoutSec())
                         .name(typeName + "-" + msg.getDeviceCode())
                         .remark(typeName)
                         .build()
@@ -550,6 +551,8 @@ public class MkHandler extends BasePlatformHandler<Object> {
                         .model(model)
                         .wireless(Constants.YES)
                         .online(DictValue.DEVICE_ONLINE)
+                        .heartbeat(Boolean.TRUE)
+                        .heartbeatTimeoutSec(heartbeatTimeoutSec())
                         .name(kindName + "-" + msg.getCode())
                         .remark(remark)
                         .build()
@@ -614,8 +617,7 @@ public class MkHandler extends BasePlatformHandler<Object> {
         }
         int offlineCount = 0;
         Date now = new Date();
-        Integer heartTimeout = platform.getConfigInt("heartTimeout");
-        heartTimeout = heartTimeout == null ? 24 : heartTimeout;
+        int heartTimeout = heartbeatTimeoutHours();
         for (ZaSysDevice device : deviceList) {
             Long lastHeartTime = DeviceUtil.getCommTime(device.getId());
             if (lastHeartTime == null) {
@@ -626,17 +628,23 @@ public class MkHandler extends BasePlatformHandler<Object> {
             }
             if (DateUtil.between(now, new Date(lastHeartTime), DateUnit.HOUR) > heartTimeout) {
                 log.info("铭控设备({})超过{}小时无通讯, 标记为离线", device.getCode() ,heartTimeout);
-                device.setOnline(DictValue.DEVICE_OFFLINE);
-                deviceService.updateZaSysDevice(device);
-                if (MsgProcessContext.getProcessInfo() != null) {
-                    MsgProcessContext.addMsg(
-                            MessageBuilder.buildDeviceState(device, DictValue.DEVICE_OFFLINE, "超过60分钟无通讯")
-                    );
+                boolean changed = SpringUtils.getBean(DevicePresenceService.class)
+                        .heartbeatLost(device, "超过" + heartTimeout + "小时无通讯");
+                if (changed) {
+                    offlineCount++;
                 }
-                offlineCount++;
             }
         }
         return offlineCount;
+    }
+
+    private int heartbeatTimeoutHours() {
+        Integer heartTimeout = platform == null ? null : platform.getConfigInt("heartTimeout");
+        return heartTimeout == null ? 24 : heartTimeout;
+    }
+
+    private int heartbeatTimeoutSec() {
+        return heartbeatTimeoutHours() * 3600;
     }
 
     private Integer parseInt(String value) {

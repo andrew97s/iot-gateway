@@ -8,6 +8,9 @@ import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysError;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.third.common.bo.DeviceSyncInfo;
+import com.zhian.gateway.third.common.bo.SyncDevice;
+import com.zhian.gateway.third.common.constants.DeviceType;
+import com.zhian.gateway.third.common.util.DeviceUtil;
 import com.zhian.gateway.third.video.VideoHelper;
 import com.zhian.gateway.third.video.vo.ZaFacility;
 import com.zhian.gateway.third.video.vo.ZaGwatewayResult;
@@ -17,6 +20,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -71,7 +75,23 @@ public class LtsrvHandler extends BasePlatformHandler {
      */
     private void sync(ZaFacility gateway) {
         //先同步网关设备本身
-        ZaSysDevice netDevice = videoHelper.syncGateway(gateway, PLATFORM_NAME);
+        JSONObject rs = new JSONObject();
+        rs.put("ip", gateway.getPropIp());
+        rs.put("port", gateway.getPropPort());
+        rs.put("username", gateway.getPropUsername());
+        rs.put("password", gateway.getPropPassword());
+
+        SyncDevice syncDevice = SyncDevice.builder()
+                .code(gateway.getFacilityCode())
+                .name(gateway.getPosition())
+                .ip(gateway.getPropIp())
+                .net(gateway.getFacilityCode())
+                .typeCode(DeviceType.VAG)
+                .pfCode(getPlatform())
+                .wireless("1")
+                .remark(rs.toJSONString())
+                .build();
+        ZaSysDevice netDevice = DeviceUtil.syncDevice(syncDevice);
 
         //令牌
         String token = getToken(netDevice);
@@ -91,20 +111,21 @@ public class LtsrvHandler extends BasePlatformHandler {
             return;
         }
 
-        MqMessage.Facility facility = new MqMessage.Facility();
         JSONArray list = ret.getJSONArray("DeviceList");
         for (int i = 0; i < list.size(); i++) {
             JSONObject row = list.getJSONObject(i);
-            ZaSysDevice zaSysDevice = videoHelper.syncCamera(gateway, PLATFORM_NAME, row.getString("id"), row.getString("name"), row.getString("ip"), row.toJSONString());
-
-            facility.setWireless(false);
-            facility.setType("camera");
-            facility.setCode(zaSysDevice.getCode());
-            facility.setName(zaSysDevice.getName());
-            facility.setChn(row.getInteger("Channel"));
-            facility.setNet(gateway.getFacilityCode());
-
-            consumeMsg(MqMessage.createDevice(zaSysDevice.getId(), PROTOCOL_NAME, facility, row.toJSONString()));
+            DeviceUtil.syncDevice(
+                    SyncDevice.builder()
+                            .code(row.getString("id"))
+                            .name(row.getString("name"))
+                            .ip(row.getString("ip"))
+                            .net(gateway.getFacilityCode())
+                            .typeCode(DeviceType.CAMERA)
+                            .pfCode(getPlatform())
+                            .wireless("1")
+                            .remark(row.toJSONString())
+                            .build()
+            );
         }
 
     }

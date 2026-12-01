@@ -212,6 +212,8 @@ public class JadebirdBoxHandler extends BasePlatformHandler<BoxMsg> {
                 .typeCode(DeviceTypeEnum.WCB.getCode())
                 .pfCode(zaSysPlatform.getCode())
                 .wireless("0")
+                .heartbeat(Boolean.TRUE)
+                .heartbeatTimeoutSec(3600)
                 .ip(deviceInfo.getIp()).build();
         ZaSysDevice sysDevice = DeviceUtil.syncDevice(syncDevice);
         MessageUtil.setDevice(sysDevice);

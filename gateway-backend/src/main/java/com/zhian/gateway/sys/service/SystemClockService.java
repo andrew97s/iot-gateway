@@ -7,6 +7,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -23,6 +27,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 /**
  * 网关宿主机系统时间的读取与设置。
@@ -42,6 +47,14 @@ public class SystemClockService {
     /** 设置后允许的误差；超出说明时间没有真正生效 */
     private static final long VERIFY_TOLERANCE_MILLIS = 3000L;
     private static final long COMMAND_TIMEOUT_SECONDS = 10L;
+    private static final int NTP_SERVER_LIMIT = 3;
+    /** systemd-timesyncd 的网关专用配置，不改发行版自带的主配置 */
+    static final String TIMESYNCD_DIR = "/etc/systemd/timesyncd.conf.d";
+    static final String TIMESYNCD_FILE = TIMESYNCD_DIR + "/gateway.conf";
+    private static final Pattern NTP_HOST = Pattern.compile(
+            "(?i)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?");
+    private static final Pattern NTP_IPV4 = Pattern.compile(
+            "(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)(?:\\.(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)){3}");
 
     private static final DateTimeFormatter FORMAT =
             DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss").withResolverStyle(ResolverStyle.STRICT);
@@ -152,6 +165,167 @@ public class SystemClockService {
         return note;
     }
 
+    /**
+     * 校验 NTP 服务器。只接受主机名或 IPv4，最多 3 个，逗号或空格分隔。
+     *
+     * @throws IllegalArgumentException 为空、过多或含有不能出现在命令和配置文件里的字符
+     */
+    public static List<String> parseServers(String raw) {
+        String text = raw == null ? "" : raw.trim();
+        if (text.isEmpty()) {
+            throw new IllegalArgumentException("请填写 NTP 服务器");
+        }
+        String[] parts = text.split("[,;\\s]+");
+        List<String> servers = new ArrayList<>();
+        for (String part : parts) {
+            if (part.isEmpty()) {
+                continue;
+            }
+            if (part.length() > 253 || (!NTP_HOST.matcher(part).matches() && !NTP_IPV4.matcher(part).matches())) {
+                throw new IllegalArgumentException("NTP 服务器「" + part + "」格式不正确，请填写主机名或 IPv4 地址");
+            }
+            servers.add(part);
+        }
+        if (servers.isEmpty()) {
+            throw new IllegalArgumentException("请填写 NTP 服务器");
+        }
+        if (servers.size() > NTP_SERVER_LIMIT) {
+            throw new IllegalArgumentException("最多填写 " + NTP_SERVER_LIMIT + " 个 NTP 服务器");
+        }
+        return servers;
+    }
+
+    /**
+     * 开启或关闭操作系统的 NTP 自动校时。
+     * Linux 写入 timesyncd 配置并打开 systemd 网络校时；Windows 交给 w32tm。
+     *
+     * @param servers 仅在 enabled 时使用，须先经过 {@link #parseServers}
+     * @return 需要提示给用户的注意事项；一切正常返回 null
+     */
+    public synchronized String applyNtp(boolean enabled, List<String> servers) {
+        String osName = System.getProperty("os.name", "");
+        boolean linux = osName.toLowerCase(Locale.ROOT).contains("linux");
+        NtpPlan plan = planNtp(osName, enabled, servers == null ? Collections.emptyList() : servers);
+        if (plan == null) {
+            throw new IllegalStateException("当前操作系统（" + osName + "）不支持在页面上设置 NTP 校时");
+        }
+        for (List<String> command : plan.before) {
+            ExecResult result = run(command, linux);
+            if (!result.ok()) {
+                throw new IllegalStateException("NTP 校时设置失败：" + result.reason());
+            }
+        }
+        if (plan.configPath != null) {
+            writeSystemFile(plan.configPath, plan.configBody, linux);
+        }
+        for (List<String> command : plan.required) {
+            ExecResult result = run(command, linux);
+            if (!result.ok()) {
+                throw new IllegalStateException("NTP 校时设置失败：" + result.reason() + "。" + (linux
+                        ? "请确认网关以 root 运行，或已为 timedatectl、systemctl 配置免密 sudo"
+                        : "请确认网关服务以管理员身份运行"));
+            }
+        }
+        String note = null;
+        for (List<String> command : plan.optional) {
+            ExecResult result = run(command, linux);
+            if (!result.ok() && !harmless(result.reason())) {
+                note = "NTP 已" + (enabled ? "开启" : "关闭") + "，但同步服务未能立即重启（" + result.reason() + "）";
+                log.warn("{}: {}", String.join(" ", command), result.reason());
+            }
+        }
+        log.info("NTP 自动校时已{}", enabled ? "开启：" + String.join(" ", servers == null ? Collections.emptyList() : servers) : "关闭");
+        return note;
+    }
+
+    /**
+     * 操作系统是否已经和 NTP 服务器对齐。读不到（没有 timedatectl、权限不足）时返回 null，不影响页面。
+     */
+    public Boolean ntpSynchronized() {
+        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        if (!os.contains("linux")) {
+            return null;
+        }
+        ExecResult result = exec(Arrays.asList("timedatectl", "show", "-p", "NTPSynchronized", "--value"), 3);
+        if (!result.ok()) {
+            return null;
+        }
+        String value = result.output.trim().toLowerCase(Locale.ROOT);
+        if ("yes".equals(value)) {
+            return Boolean.TRUE;
+        }
+        if ("no".equals(value)) {
+            return Boolean.FALSE;
+        }
+        return null;
+    }
+
+    /** 某个操作系统上开启或关闭 NTP 要执行的步骤。不支持的系统返回 null。 */
+    static NtpPlan planNtp(String osName, boolean enabled, List<String> servers) {
+        String os = osName == null ? "" : osName.toLowerCase(Locale.ROOT);
+        if (os.contains("linux")) {
+            if (!enabled) {
+                return new NtpPlan(
+                        Collections.emptyList(),
+                        null,
+                        null,
+                        Collections.singletonList(Arrays.asList("timedatectl", "set-ntp", "false")),
+                        Collections.emptyList());
+            }
+            return new NtpPlan(
+                    Collections.singletonList(Arrays.asList("mkdir", "-p", TIMESYNCD_DIR)),
+                    TIMESYNCD_FILE,
+                    "[Time]\nNTP=" + String.join(" ", servers) + "\n",
+                    Collections.singletonList(Arrays.asList("timedatectl", "set-ntp", "true")),
+                    Collections.singletonList(Arrays.asList("systemctl", "restart", "systemd-timesyncd")));
+        }
+        if (os.contains("windows")) {
+            if (!enabled) {
+                return new NtpPlan(
+                        Collections.emptyList(),
+                        null,
+                        null,
+                        Collections.singletonList(Arrays.asList("w32tm", "/config", "/syncfromflags:no", "/update")),
+                        Collections.emptyList());
+            }
+            return new NtpPlan(
+                    Collections.emptyList(),
+                    null,
+                    null,
+                    Collections.singletonList(Arrays.asList(
+                            "w32tm", "/config", "/manualpeerlist:" + String.join(" ", servers), "/syncfromflags:manual", "/update")),
+                    Arrays.asList(
+                            Arrays.asList("net", "start", "w32time"),
+                            Arrays.asList("w32tm", "/resync")));
+        }
+        return null;
+    }
+
+    /** 服务已在运行之类的结果，不算失败 */
+    private static boolean harmless(String output) {
+        String text = output == null ? "" : output.toLowerCase(Locale.ROOT);
+        return text.contains("already") || text.contains("已经") || text.contains("1056") || text.contains("2182");
+    }
+
+    private static void writeSystemFile(String path, String body, boolean linux) {
+        Path file = Paths.get(path);
+        try {
+            if (file.getParent() != null) {
+                Files.createDirectories(file.getParent());
+            }
+            Files.write(file, body.getBytes(StandardCharsets.UTF_8));
+            return;
+        } catch (IOException direct) {
+            if (!linux) {
+                throw new IllegalStateException("写入 NTP 配置失败：" + direct.getMessage());
+            }
+        }
+        ExecResult tee = execWithInput(Arrays.asList("sudo", "-n", "tee", path), body, COMMAND_TIMEOUT_SECONDS);
+        if (!tee.ok()) {
+            throw new IllegalStateException("写入 NTP 配置失败：" + tee.reason() + "。请确认网关以 root 运行，或已配置免密 sudo");
+        }
+    }
+
     /** 执行命令；Linux 下直接执行失败时再用免密 sudo 试一次 */
     private static ExecResult run(List<String> command, boolean linux) {
         ExecResult result = exec(command);
@@ -169,11 +343,24 @@ public class SystemClockService {
     }
 
     private static ExecResult exec(List<String> command) {
+        return exec(command, COMMAND_TIMEOUT_SECONDS);
+    }
+
+    private static ExecResult exec(List<String> command, long timeoutSeconds) {
+        return execWithInput(command, null, timeoutSeconds);
+    }
+
+    private static ExecResult execWithInput(List<String> command, String input, long timeoutSeconds) {
         Process process = null;
         try {
             process = new ProcessBuilder(command).redirectErrorStream(true).start();
-            process.getOutputStream().close();
-            if (!process.waitFor(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+            if (input == null) {
+                process.getOutputStream().close();
+            } else {
+                process.getOutputStream().write(input.getBytes(StandardCharsets.UTF_8));
+                process.getOutputStream().close();
+            }
+            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
                 process.destroyForcibly();
                 return new ExecResult(-1, "命令执行超时");
             }
@@ -182,7 +369,9 @@ public class SystemClockService {
             return new ExecResult(-1, "无法执行 " + command.get(0) + "：" + e.getMessage());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            process.destroyForcibly();
+            if (process != null) {
+                process.destroyForcibly();
+            }
             return new ExecResult(-1, "命令执行被中断");
         }
     }
@@ -199,6 +388,24 @@ public class SystemClockService {
 
     private static String formatOffset(ZoneOffset offset) {
         return "Z".equals(offset.getId()) ? "+00:00" : offset.getId();
+    }
+
+    /** 一次 NTP 设置要做的事：写配置文件，以及必须成功和尽力而为的命令 */
+    static final class NtpPlan {
+        final List<List<String>> before;
+        final String configPath;
+        final String configBody;
+        final List<List<String>> required;
+        final List<List<String>> optional;
+
+        NtpPlan(List<List<String>> before, String configPath, String configBody,
+                List<List<String>> required, List<List<String>> optional) {
+            this.before = before;
+            this.configPath = configPath;
+            this.configBody = configBody;
+            this.required = required;
+            this.optional = optional;
+        }
     }
 
     /** 测试用：只读视图 */

@@ -32,6 +32,7 @@
     <el-table
       :data="typeList"
       :default-expand-all="isExpandAll"
+      max-height="calc(100vh - 280px)"
       row-key="id"
       :tree-props="{ children: 'children', hasChildren: 'hasChildren' }"
       v-loading="loading"

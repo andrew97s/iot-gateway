@@ -25,6 +25,7 @@ import com.zhian.gateway.sys.service.TypeMappingService;
 import com.zhian.gateway.third.common.bo.SyncDevice;
 import com.zhian.gateway.third.common.constants.DeviceType;
 import com.zhian.gateway.third.common.util.DeviceUtil;
+import com.zhian.gateway.third.dahua.vo.DahuaAlarmVo;
 import com.zhian.gateway.third.video.jinzhi.JinZhiHandler;
 import com.zhian.gateway.third.video.jinzhi.JinzhiConst;
 import com.zhian.gateway.third.video.jinzhi.JinzhiWebSocket;
@@ -46,6 +47,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.*;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -64,6 +66,8 @@ public class JzMsgUtil {
     private static IZaSysDeviceService deviceService;
 
     private static ZaSysPlatform platform;
+
+    private static final Map<String, Long> alarmMap = new ConcurrentHashMap<>();
 
     public static void init(ZaSysPlatform platform) {
         JzMsgUtil.platform = platform;
@@ -108,6 +112,9 @@ public class JzMsgUtil {
                 break;
             case "AIEventNotify":
                 JzMsgUtil.handleAiEvent(session, req);
+                break;
+            case "AIDHEventNotify":
+                JzMsgUtil.handleDahuaAiEvent(session, req);
                 break;
             default:
                 log.error("no thing to do： {}", req.getAction());
@@ -311,18 +318,56 @@ public class JzMsgUtil {
 
             event.remove("pics");
 
-            //  告警类型
-            TypeMappingService mappingService = SpringUtils.getBean(TypeMappingService.class);
-            Optional<ZaAlarmType> type = mappingService.resolveAlarmType("jinzhi", eventType);
-            if (!type.isPresent()) {
-                log.error("处理金智AI 事件失败:{}未注册!", eventType);
-                return;
-            }
-
-            MsgProcessContext.addMsg(
-                    MessageBuilder.buildAlarm(zaSysDevice, type.get(), "", alarmImg)
-            );
+            SpringUtils.getBean(JinZhiHandler.class).collectAlarm(zaSysDevice, alarmImg, eventType);
         }
+    }
+
+    /**
+     * 大华告警事件
+     * {
+     * "action":	"AIDHEventNotify",
+     * "param":	{
+     * "deviceID":	"8b07f9eb4bfb4ad1b9537b92019a90c7",
+     * "deviceName":	"青鸟大华半球",
+     * "alarmType":	356,
+     * "dhDeviceID":	"AH0B96FPHA00034",
+     * "dhChannelID":	0,
+     * "image":	"base64的数据"
+     * }
+     * }
+     *
+     * @param session
+     * @param req
+     */
+    public static void handleDahuaAiEvent(Session session, JinzhiWsReq req) {
+        // 解析json数据
+        JSONObject aiEvent = JSON.parseObject(JSON.toJSONString(req));
+        JSONObject param = aiEvent.getJSONObject("param");
+        String deviceId = param.getString("deviceID");
+        // 事件类型
+        String eventType = param.getString("alarmType");
+        String alarmKey = deviceId + "_" + eventType;
+        if (alarmMap.containsKey(alarmKey) && alarmMap.get(alarmKey) + 30 * 1000 < System.currentTimeMillis()) {
+            log.error("大华告警事件: {} - {} 在30秒内重复,将忽略", deviceId, eventType);
+            return;
+        } else {
+            alarmMap.put(alarmKey, System.currentTimeMillis());
+        }
+        log.info("大华告警事件: {} - {}", deviceId, eventType);
+        ZaSysDevice zaSysDevice = deviceService.selectZaSysDeviceByCode(deviceId, JinzhiWebSocket.GATE_MAP.get(session.getId()).getCode());
+        if (zaSysDevice == null) {
+            log.warn("未注册的摄像机 {} ", deviceId);
+            return;
+        }
+
+        String picBase64 = param.getString("image");
+        // 保存图片
+        String alarmImg = drawRedRect(deviceId, eventType, picBase64, 0, 0, 0, 0);
+        param.remove("image");
+
+        String alarmCode = param.getString("alarmType");
+
+        SpringUtils.getBean(JinZhiHandler.class).collectAlarm(zaSysDevice, alarmImg, alarmCode);
     }
 
     /**
@@ -359,16 +404,7 @@ public class JzMsgUtil {
         }
 
         //  告警类型
-        TypeMappingService mappingService = SpringUtils.getBean(TypeMappingService.class);
-        Optional<ZaAlarmType> type = mappingService.resolveAlarmType("jinzhi", eventType);
-        if (!type.isPresent()) {
-            log.error("处理金智AI 事件失败:{}未注册!", eventType);
-            return;
-        }
-
-        MsgProcessContext.addMsg(
-                MessageBuilder.buildAlarm(zaSysDevice, type.get(), "", alarmImg)
-        );
+        SpringUtils.getBean(JinZhiHandler.class).collectAlarm(zaSysDevice, alarmImg, eventType);
     }
 
     /**

@@ -21,6 +21,9 @@ public class JaderBirdFacilityV3 implements Serializable {
     //设备编码地址/PSN/IMEI
     private String addr;
 
+    //设备类型
+    private Integer categoryCode;
+
     //父级设备id
     private Long pid;
 
@@ -44,6 +47,8 @@ public class JaderBirdFacilityV3 implements Serializable {
 
     //型号
     private Long modelCode;
+    // 用传编码
+    private String telecomAddr;
 
     //实时值（模拟量）
     private List<MeterV3> meter;

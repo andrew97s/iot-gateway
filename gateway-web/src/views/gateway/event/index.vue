@@ -13,7 +13,7 @@
       </el-form-item>
     </el-form>
 
-    <el-table :data="eventList" v-loading="loading" @selection-change="handleSelectionChange">
+    <el-table :data="eventList" max-height="calc(100vh - 280px)" v-loading="loading" @selection-change="handleSelectionChange">
       <el-table-column align="center" type="selection" width="55" />
       <el-table-column align="center" label="告警类型" prop="alarmType" />
       <el-table-column align="center" label="原始代码" prop="sourceCode" />

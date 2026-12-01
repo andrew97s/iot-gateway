@@ -11,16 +11,23 @@ import com.zhian.gateway.common.core.page.PageDomain;
 import com.zhian.gateway.common.core.page.TableDataInfo;
 import com.zhian.gateway.common.core.page.TableSupport;
 import com.zhian.gateway.common.enums.BusinessType;
+import com.zhian.gateway.common.utils.ServletUtils;
+import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.common.utils.poi.ExcelUtil;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.github.pagehelper.PageHelper;
+import com.zhian.gateway.presence.DevicePresenceService;
 import com.zhian.gateway.sys.domain.ZaAlarmType;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysMessage;
+import com.zhian.gateway.sys.domain.ZaSysMessageLog;
 import com.zhian.gateway.sys.domain.ZaSysUpstream;
 import com.zhian.gateway.sys.mapper.ZaAlarmTypeMapper;
+import com.zhian.gateway.sys.mapper.ZaSysMessageLogMapper;
 import com.zhian.gateway.sys.mapper.ZaSysMessageMapper;
 import com.zhian.gateway.sys.mapper.ZaSysUpstreamMapper;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
+import com.zhian.gateway.sys.utils.MessageViewHelper;
 import io.swagger.annotations.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -53,7 +60,11 @@ public class ZaSysDeviceController extends BaseController
     @Autowired
     private ZaSysMessageMapper messageMapper;
     @Autowired
+    private ZaSysMessageLogMapper messageLogMapper;
+    @Autowired
     private ZaAlarmTypeMapper alarmTypeMapper;
+    @Autowired
+    private DevicePresenceService presenceService;
 
     /**
      * 不分页查询接入设备列表
@@ -75,7 +86,7 @@ public class ZaSysDeviceController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(ZaSysDevice zaSysDevice)
     {
-        Object syncStatus = zaSysDevice.getParams().get("syncStatus");
+        String syncStatus = syncStatusOf(zaSysDevice);
         if (SYNC_STATUS_SYNCED.equals(syncStatus) || SYNC_STATUS_UNSYNCED.equals(syncStatus)) {
             return listBySyncStatus(zaSysDevice, SYNC_STATUS_SYNCED.equals(syncStatus));
         }
@@ -87,6 +98,36 @@ public class ZaSysDeviceController extends BaseController
 
     private static final String SYNC_STATUS_SYNCED = "synced";
     private static final String SYNC_STATUS_UNSYNCED = "unsynced";
+
+    /**
+     * 同步筛选同时接受查询参数 syncStatus 和 params[syncStatus]。
+     * 只放在 params 里时，个别请求绑定不到 Map，两种筛选都会落到未过滤的全量列表，数量看起来一样。
+     */
+    private static String syncStatusOf(ZaSysDevice query) {
+        String direct = ServletUtils.getParameter("syncStatus");
+        if (StringUtils.isNotEmpty(direct)) {
+            return direct.trim();
+        }
+        if (query == null || query.getParams() == null) {
+            return "";
+        }
+        Object nested = query.getParams().get("syncStatus");
+        return nested == null ? "" : String.valueOf(nested).trim();
+    }
+
+    /** 全部上级都推送成功才算已同步，其余（未同步、待同步、失败、部分失败）都算未同步 */
+    static boolean fullySynced(ZaSysDevice device) {
+        if (device == null) {
+            return false;
+        }
+        String label = device.getSyncLabel() == null ? "" : device.getSyncLabel();
+        if (label.contains("失败") || label.contains("未") || label.contains("待")) {
+            return false;
+        }
+        int total = device.getSyncTotal() == null ? 0 : device.getSyncTotal();
+        int success = device.getSyncSuccess() == null ? 0 : device.getSyncSuccess();
+        return total > 0 && success >= total;
+    }
     /** 查询设备最近同步消息时，单次 in 列表的最大长度 */
     private static final int SYNC_QUERY_BATCH = 500;
 
@@ -97,15 +138,14 @@ public class ZaSysDeviceController extends BaseController
      */
     private TableDataInfo listBySyncStatus(ZaSysDevice query, boolean wantSynced)
     {
-        startOrderBy();
+        // 先清掉请求里的分页，否则这里只会拿到当前页，过滤后再分页，两种条件的总数会被压成同一页的条数
+        PageHelper.clearPage();
         List<ZaSysDevice> all = deviceService.selectZaSysDeviceList(query);
+        PageHelper.clearPage();
         enrichSync(all);
         List<ZaSysDevice> matched = new ArrayList<>();
         for (ZaSysDevice d : all) {
-            int syncTotal = d.getSyncTotal() == null ? 0 : d.getSyncTotal();
-            int syncSuccess = d.getSyncSuccess() == null ? 0 : d.getSyncSuccess();
-            boolean synced = syncTotal > 0 && syncSuccess >= syncTotal;
-            if (synced == wantSynced) {
+            if (fullySynced(d) == wantSynced) {
                 matched.add(d);
             }
         }
@@ -144,17 +184,37 @@ public class ZaSysDeviceController extends BaseController
                 ids.add(d.getId());
             }
         }
-        Map<Long, String> synced = new HashMap<>();
+        Map<Long, ZaSysMessage> latestByDevice = new HashMap<>();
+        Map<Long, List<ZaSysMessageLog>> logsByMessage = new HashMap<>();
         // 没有启用的上级平台时全部显示「未配置上级」，无需再查同步消息
-        if (total > 0) {
+        if (total > 0 && !ids.isEmpty()) {
+            PageHelper.clearPage();
             for (int start = 0; start < ids.size(); start += SYNC_QUERY_BATCH) {
                 List<Long> batch = ids.subList(start, Math.min(start + SYNC_QUERY_BATCH, ids.size()));
                 try {
                     List<ZaSysMessage> latest = messageMapper.selectLatestDeviceSync(batch);
+                    List<Long> messageIds = new ArrayList<>();
                     if (latest != null) {
                         for (ZaSysMessage msg : latest) {
-                            if (msg.getDeviceId() != null) {
-                                synced.put(msg.getDeviceId(), msg.getSendStatus());
+                            if (msg.getDeviceId() != null && msg.getId() != null) {
+                                latestByDevice.put(msg.getDeviceId(), msg);
+                                messageIds.add(msg.getId());
+                            }
+                        }
+                    }
+                    if (!messageIds.isEmpty()) {
+                        List<ZaSysMessageLog> logs = messageLogMapper.selectByMessageIds(messageIds);
+                        if (logs != null) {
+                            for (ZaSysMessageLog logRow : logs) {
+                                if (logRow.getMessageId() == null) {
+                                    continue;
+                                }
+                                List<ZaSysMessageLog> bucket = logsByMessage.get(logRow.getMessageId());
+                                if (bucket == null) {
+                                    bucket = new ArrayList<>();
+                                    logsByMessage.put(logRow.getMessageId(), bucket);
+                                }
+                                bucket.add(logRow);
                             }
                         }
                     }
@@ -164,26 +224,25 @@ public class ZaSysDeviceController extends BaseController
             }
         }
         for (ZaSysDevice d : list) {
-            d.setSyncTotal(total);
             if (total <= 0) {
                 d.setSyncSuccess(0);
+                d.setSyncTotal(0);
                 d.setSyncLabel("未配置上级");
                 continue;
             }
-            String sendStatus = synced.get(d.getId());
-            if (ZaSysMessage.SEND_STATUS_SENT.equals(sendStatus)) {
-                d.setSyncSuccess(total);
-                d.setSyncLabel("已同步");
-            } else if (ZaSysMessage.SEND_STATUS_FAILED.equals(sendStatus)) {
+            ZaSysMessage msg = latestByDevice.get(d.getId());
+            if (msg == null) {
                 d.setSyncSuccess(0);
-                d.setSyncLabel("同步失败");
-            } else if (sendStatus == null) {
-                d.setSyncSuccess(0);
+                d.setSyncTotal(total);
                 d.setSyncLabel("未同步");
-            } else {
-                d.setSyncSuccess(0);
-                d.setSyncLabel("待同步");
+                continue;
             }
+            List<ZaSysMessageLog> logs = logsByMessage.get(msg.getId());
+            MessageViewHelper.enrich(msg, total, logs);
+            d.setSyncMessageId(msg.getId());
+            d.setSyncSuccess(msg.getSyncSuccess());
+            d.setSyncTotal(msg.getSyncTotal());
+            d.setSyncLabel(msg.getSyncLabel());
         }
     }
 
@@ -464,5 +523,53 @@ public class ZaSysDeviceController extends BaseController
         Boolean online = Boolean.TRUE.equals(params.get("online"));
         deviceService.updateDeviceOnline(code, pfCode, online);
         return success();
+    }
+
+    @ApiOperation("设备在线能力与在线离线历史")
+    @PreAuthorize("@ss.hasPermi('sys:device:list')")
+    @GetMapping("/presence/{deviceId}")
+    public R presence(@PathVariable Long deviceId) {
+        return success(presenceService.detail(deviceId));
+    }
+
+    @ApiOperation("分页查询设备在线离线历史")
+    @PreAuthorize("@ss.hasPermi('sys:device:query')")
+    @GetMapping("/{id}/presence")
+    public R presenceHistory(@PathVariable("id") Long id,
+                             @RequestParam(defaultValue = "1") int pageNum,
+                             @RequestParam(defaultValue = "10") int pageSize) {
+        ZaSysDevice device = deviceService.selectZaSysDeviceById(id);
+        String online = device == null ? null : device.getOnline();
+        return success(presenceService.pageHistory(id, online, pageNum, pageSize));
+    }
+
+    @ApiOperation("配置设备心跳与离线上报能力")
+    @PreAuthorize("@ss.hasPermi('sys:device:edit')")
+    @PutMapping("/presence/{deviceId}")
+    public R configurePresence(@PathVariable Long deviceId, @RequestBody Map<String, Object> body) {
+        presenceService.configure(
+                deviceId,
+                flag(body.get("heartbeat")),
+                flag(body.get("reportOffline")),
+                body.get("timeoutSec") == null ? null : Integer.valueOf(body.get("timeoutSec").toString())
+        );
+        return success();
+    }
+
+    private static Boolean flag(Object value) {
+        if (value == null || "".equals(value)) {
+            return null;
+        }
+        if (value instanceof Boolean) {
+            return (Boolean) value;
+        }
+        String text = value.toString();
+        if ("1".equals(text) || "true".equalsIgnoreCase(text)) {
+            return Boolean.TRUE;
+        }
+        if ("0".equals(text) || "false".equalsIgnoreCase(text)) {
+            return Boolean.FALSE;
+        }
+        return null;
     }
 }

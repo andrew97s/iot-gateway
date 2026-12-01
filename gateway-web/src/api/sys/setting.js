@@ -38,6 +38,15 @@ export function setSystemTime(data) {
   })
 }
 
+// 开启或关闭 NTP 自动校时：{ enabled, server }
+export function setNtp(data) {
+  return request({
+    url: '/sys/time/ntp',
+    method: 'put',
+    data
+  })
+}
+
 // ==================== 网络 / IP ====================
 
 // 枚举本机网卡

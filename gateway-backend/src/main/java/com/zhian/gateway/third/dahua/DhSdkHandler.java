@@ -121,10 +121,10 @@ public class DhSdkHandler extends BasePlatformHandler {
      * @param msgObj
      */
     @Override
-    public ProcessInfo doProcessMsg(Object msgObj) {
+    public void doProcessMsg(Object msgObj) {
         if (!isAlive()) {
             log.error("大华{}插件暂时停止", zaSysPlatform.getCode());
-            return null;
+            return;
         }
 
         ProcessInfo processInfo = null;
@@ -159,12 +159,13 @@ public class DhSdkHandler extends BasePlatformHandler {
                 cameraVo.setDeviceId(zaSysDevice.getId());
                 processInfo = ProcessInfo.newBusiness(zaSysDevice, JSON.toJSONString(cameraVo) , msgList);
             }
-        } else if (msgObj instanceof DahuaAlarmVo) {
+        }
+        else if (msgObj instanceof DahuaAlarmVo) {
             DahuaAlarmVo alarmVo = (DahuaAlarmVo) msgObj;
             ZaSysDevice zaSysDevice = deviceService.selectZaSysDeviceByCode(alarmVo.getCode(), PLATFORM_NAME);
             if (zaSysDevice == null) {
                 log.error("大华摄像机{}未注册", alarmVo.getCode());
-                return null;
+                return;
             }
 
             MqMessage.Facility facility = MqMessage.createFacility(zaSysDevice);
@@ -181,6 +182,5 @@ public class DhSdkHandler extends BasePlatformHandler {
             log.error("不支持的大华消息类型: {}", msgObj);
         }
 
-        return processInfo;
     }
 }

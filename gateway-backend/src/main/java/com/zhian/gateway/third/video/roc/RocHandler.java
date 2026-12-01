@@ -143,21 +143,20 @@ public class RocHandler extends BasePlatformHandler {
      *
      * @param msgObj the msg obj
      */
-    public ProcessInfo doProcessMsg(Object msgObj) {
+    public void doProcessMsg(Object msgObj) {
         ZaSysDevice device = RocContext.getInstance().getDevice();
         if (device == null) {
             log.error("未同步人脸摄像机设备，忽略人脸识别事件：{}", msgObj);
-            return null;
+            return;
         }
         if (msgObj instanceof RocFaceEvent) {
             MqMessage msg = genAlarm(device, RocConstants.EVENT_FACE_COMPARE, JSONObject.toJSONString(msgObj));
-            return ProcessInfo.newInstance(
+            ProcessInfo.newInstance(
                     device, JSON.toJSONString(msgObj), MsgConstants.MSG_TYPE_ALARM, Collections.singletonList(msg)
             );
         } else {
             log.error("暂不支持的消息内容");
         }
-        return null;
     }
 
     @Override

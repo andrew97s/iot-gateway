@@ -2,11 +2,15 @@ package com.zhian.gateway.third.others.cr;
 
 import cn.hutool.core.net.NetUtil;
 import cn.hutool.core.util.StrUtil;
+import com.alibaba.fastjson2.JSONObject;
 import com.zhian.gateway.common.core.domain.R;
+import com.zhian.gateway.consts.DeviceTypeEnum;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysPlatform;
 import com.zhian.gateway.third.PluginHealthResult;
 import com.zhian.gateway.third.common.BasePlatformHandler;
+import com.zhian.gateway.third.common.bo.SyncDevice;
+import com.zhian.gateway.third.common.util.DeviceUtil;
 import com.zhian.gateway.third.utils.SerialPortUtil;
 import com.zhian.gateway.third.video.roc_v2.FmConnector;
 import com.zhian.gateway.third.vo.ControlVo;
@@ -86,38 +90,14 @@ public class CrHandler extends BasePlatformHandler<Object> {
 
     private void syncModuleDevice() {
         String sn = "cr_v1_001";
-        String platformName = getPlatform();
-
-        ZaSysDevice sysDevice = deviceService.selectByCode(sn, platformName);
-        if (sysDevice == null) {
-            sysDevice = new ZaSysDevice();
-            sysDevice.setType(platformName);
-            sysDevice.setOnline("1");
-            sysDevice.setIp(NetUtil.getLocalhostStr());
-            sysDevice.setCode(sn);
-            // sysDevice.setNet(platformName);
-            sysDevice.setName("读卡器模块(" + sn + ")");
-            sysDevice.setPfCode(platformName);
-            sysDevice.setWireless("0");
-            sysDevice.setModel("cr_v1");
-            deviceService.insertZaSysDevice(sysDevice);
-        }
-
-        //推送设备信息
-        MqMessage.Facility facility = new MqMessage.Facility();
-        facility.setType(sysDevice.getType());
-        facility.setPfCode(getPlatform());
-        facility.setCode(sysDevice.getCode());
-        facility.setName(sysDevice.getName());
-        facility.setModel(sysDevice.getModel());
-        facility.setNet(sysDevice.getNet());
-        facility.setWireless(false);
-        facility.setOnLine(true);
-        MqMessage message = MqMessage.createDevice(
-                sysDevice.getId(), getProtocol(), facility, sysDevice.getRemark()
-        );
-        message.setEventType(MqMessage.DEVICE_ADD);
-        log.info("同步读卡器模块设备信息至消安...");
-        consumeMsg(message);
+        SyncDevice syncDevice = SyncDevice.builder()
+                .code(sn)
+                .name("读卡器模块(" + sn + ")")
+                .model("cr_v1")
+                .typeCode(DeviceTypeEnum.WCB.getCode())
+                .pfCode(getPlatform())
+                .wireless("0")
+                .remark("自动注册").build();
+        DeviceUtil.syncDevice(syncDevice);
     }
 }

@@ -43,11 +43,11 @@
           style="width: 120px"
           @change="handleQuery"
         />
-        <el-select-v2 v-model="filters.sync" clearable :options="SYNC_OPTIONS" placeholder="同步状态" style="width: 120px" @change="handleQuery" />
+        <el-select-v2 v-model="filters.sync" clearable :options="SYNC_OPTIONS" placeholder="同步状态" style="width: 120px" @change="onSyncFilter" />
         <el-button icon="Search" type="primary" @click="handleQuery">查询</el-button>
         <el-button icon="Refresh" @click="resetQuery">重置</el-button>
         <div class="spacer" />
-        <el-button :disabled="!selectedRows.length" plain @click="openSync(selectedRows)">批量同步至上级平台</el-button>
+        <el-button :disabled="!selectedRows.length" plain @click="openSync(selectedRows)">批量同步</el-button>
         <el-button :disabled="!selectedRows.length" plain type="danger" v-hasPermi="['sys:device:remove']" @click="handleBatchDelete">
           批量删除
         </el-button>
@@ -56,11 +56,11 @@
 
     <div class="gw-card">
       <div class="gw-card-body no-pad">
-        <el-table :data="deviceList" v-loading="loading" @selection-change="(s) => (selectedRows = s)">
+        <el-table :data="deviceList" max-height="calc(100vh - 280px)" v-loading="loading" @selection-change="(s) => (selectedRows = s)">
           <el-table-column align="center" type="selection" width="42" />
           <el-table-column label="设备编码" min-width="150" show-overflow-tooltip>
             <template #default="{ row }">
-              <span class="gw-mono" style="font-weight: 600">{{ row.code }}</span>
+              <span >{{ row.code }}</span>
             </template>
           </el-table-column>
           <el-table-column label="名称" min-width="120" show-overflow-tooltip>
@@ -96,9 +96,9 @@
               </el-tooltip>
             </template>
           </el-table-column>
-          <el-table-column align="center" label="同步状态" width="120">
+          <el-table-column align="center" label="同步状态" width="168">
             <template #default="{ row }">
-              <span class="gw-badge plain" :class="syncBadgeClass(row)">{{ row.syncLabel || '未同步' }}</span>
+              <span class="gw-badge plain" :class="syncBadgeClass(row)" :title="row.syncLabel || '未同步'">{{ row.syncLabel || '未同步' }}</span>
             </template>
           </el-table-column>
           <el-table-column align="center" fixed="right" label="操作" width="168">
@@ -109,7 +109,7 @@
                 <el-button link type="primary">更多</el-button>
                 <template #dropdown>
                   <el-dropdown-menu>
-                    <el-dropdown-item @click="openSync([row])">同步上级</el-dropdown-item>
+                    <el-dropdown-item @click="openSync([row])">同步</el-dropdown-item>
                     <el-dropdown-item @click="openControl(row)">远程控制</el-dropdown-item>
                     <el-dropdown-item v-hasPermi="['sys:device:remove']" @click="handleDelete(row)">删除</el-dropdown-item>
                   </el-dropdown-menu>
@@ -229,7 +229,12 @@
                 <el-descriptions-item label="设备型号">{{ detailDevice?.model || '-' }}</el-descriptions-item>
                 <el-descriptions-item label="归属插件">{{ platformName(detailDevice?.pfCode) }}</el-descriptions-item>
                 <el-descriptions-item label="在线状态">
-                  <span class="gw-badge" :class="isOnline(detailDevice) ? 'ok' : 'off'">{{ isOnline(detailDevice) ? '在线' : '离线' }}</span>
+                  <el-tooltip :content="presenceHeldTip" :disabled="!presenceSince" placement="top">
+                    <span>
+                      <span class="gw-badge" :class="isOnline(detailDevice) ? 'ok' : 'off'">{{ isOnline(detailDevice) ? '在线' : '离线' }}</span>
+                      <span class="status-held gw-muted gw-small">{{ presenceHeldText }}</span>
+                    </span>
+                  </el-tooltip>
                 </el-descriptions-item>
                 <el-descriptions-item label="IP 地址">{{ detailDevice?.ip || '-' }}</el-descriptions-item>
                 <el-descriptions-item label="业务 ID">{{ detailDevice?.bizId || '-' }}</el-descriptions-item>
@@ -285,6 +290,40 @@
             </section>
           </el-tab-pane>
 
+          <el-tab-pane label="在线记录" lazy name="presence">
+            <section class="detail-section">
+              <div class="section-title-row">
+                <div class="gw-muted gw-small">{{ presenceHeldText }}<template v-if="presenceReason"> · {{ presenceReason }}</template></div>
+                <el-button icon="Refresh" :loading="presenceLoading" size="small" @click="loadPresence(true)">刷新</el-button>
+              </div>
+              <el-table :data="presenceRows" max-height="460" size="small" v-loading="presenceLoading && !presenceRows.length">
+                <el-table-column label="发生时间" width="170">
+                  <template #default="{ row }">
+                    <span class="gw-mono gw-small">{{ formatTimestamp(row.occurTime) }}</span>
+                  </template>
+                </el-table-column>
+                <el-table-column align="center" label="状态" width="90">
+                  <template #default="{ row }">
+                    <span class="gw-badge" :class="row.status === '1' ? 'ok' : 'off'">{{ row.status === '1' ? '在线' : '离线' }}</span>
+                  </template>
+                </el-table-column>
+                <el-table-column label="变化原因" min-width="180" prop="reason" show-overflow-tooltip />
+                <template #empty>
+                  <span class="gw-muted gw-small">暂无在线、离线记录</span>
+                </template>
+              </el-table>
+              <div class="gw-table-foot" v-show="presenceTotal > 0">
+                <span class="gw-muted gw-small">共 {{ fmtNumber(presenceTotal) }} 条记录</span>
+                <pagination
+                  v-model:limit="presenceQuery.pageSize"
+                  v-model:page="presenceQuery.pageNum"
+                  :total="presenceTotal"
+                  @pagination="loadPresence()"
+                />
+              </div>
+            </section>
+          </el-tab-pane>
+
           <el-tab-pane label="告警信息" lazy name="alarm">
             <section class="detail-section">
               <div class="section-title-row">
@@ -329,14 +368,49 @@
     </el-drawer>
 
     <!-- 同步至上级平台 -->
-    <el-dialog v-model="syncOpen" append-to-body destroy-on-close title="同步设备至上级平台" width="720px">
+    <el-dialog v-model="syncOpen" append-to-body destroy-on-close title="同步" width="860px">
       <p class="gw-muted">
-        将所选 <b>{{ syncTargets.length }}</b> 台设备的档案只推送到勾选的上级通道。未勾选的通道不会收到这次同步。
+        所选 <b>{{ syncTargets.length }}</b> 台设备。下面是最近一次档案同步的推送记录；勾选通道后再次同步，未勾选的通道不会收到这次同步。
       </p>
+      <p class="gw-small mt12" style="margin-bottom: 8px; font-weight: 600">同步记录</p>
+      <el-table border :data="syncLogs" max-height="240" size="small" v-loading="syncLogsLoading">
+        <el-table-column label="设备" min-width="140" show-overflow-tooltip v-if="syncTargets.length > 1">
+          <template #default="{ row }">
+            <span class="gw-mono">{{ row.deviceCode || '-' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="目标平台" min-width="140" show-overflow-tooltip>
+          <template #default="{ row }">{{ platformFromTarget(row.target) }}</template>
+        </el-table-column>
+        <el-table-column align="center" label="推送方式" width="100">
+          <template #default="{ row }">
+            <span class="gw-tag">{{ pushTypeLabel(row.type) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column align="center" label="结果" width="90">
+          <template #default="{ row }">
+            <span class="gw-badge" :class="row.status === 'success' ? 'ok' : 'err'">{{ row.status === 'success' ? '成功' : '失败' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column align="center" label="时间" width="165">
+          <template #default="{ row }">
+            <span class="gw-mono gw-small">{{ row.time }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="失败原因" min-width="180" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span class="gw-muted gw-small">{{ row.failReason || '—' }}</span>
+          </template>
+        </el-table-column>
+        <template #empty>
+          <span class="gw-muted gw-small">暂无同步记录（尚未同步，或还没有推送到上级平台）</span>
+        </template>
+      </el-table>
       <el-table
         class="mt12"
         :data="upstreamList"
         empty-text="还没有启用的上级通道，请先在「系统配置 → 上级平台配置」中添加"
+        max-height="220"
         size="small"
         ref="upstreamTableRef"
         @selection-change="(s) => (syncUpstreams = s)"
@@ -354,10 +428,10 @@
           </template>
         </el-table-column>
       </el-table>
-      <p class="gw-field-hint mt12">平台不可达时消息将进入待补推队列；同步结果可在「消息日志」中查看。</p>
+      <p class="gw-field-hint mt12">平台不可达时消息将进入待补推队列，可稍后在这里或「消息日志」查看同步记录。</p>
       <template #footer>
         <el-button @click="syncOpen = false">取消</el-button>
-        <el-button :disabled="!syncUpstreams.length" :loading="syncLoading" type="primary" @click="confirmSync">立即同步</el-button>
+        <el-button :disabled="!syncUpstreams.length" :loading="syncLoading" type="primary" @click="confirmSync">同步</el-button>
       </template>
     </el-dialog>
 
@@ -387,10 +461,12 @@ import {
   getDeviceOnlineStats,
   getDeviceTelemetry,
   getDeviceAlarms,
+  getDevicePresence,
   controlDevice
 } from '@/api/sys/device'
 import { selectPlatform } from '@/api/sys/platform'
 import { selectUpstream, getUpstreamStatus } from '@/api/sys/upstream'
+import { listMessagePushLogs } from '@/api/sys/message'
 import { deviceTypeApi, monitorTypeApi } from '@/api/sys/businessType'
 import { alarmCategoryLabel, alarmCategoryTag, pushTypeLabel, fmtNumber, copyText as copyToClipboard } from '@/utils/gateway'
 
@@ -470,8 +546,10 @@ const controlResult = ref('')
 const controlForm = reactive({ id: undefined, code: '', net: '', pfCode: '', command: 'reset', value: '' })
 const syncOpen = ref(false)
 const syncLoading = ref(false)
+const syncLogsLoading = ref(false)
 const syncTargets = ref([])
 const syncUpstreams = ref([])
+const syncLogs = ref([])
 const upstreamTableRef = ref()
 
 const delOpen = ref(false)
@@ -488,10 +566,17 @@ const telemetryLoading = ref(false)
 const telemetryPollingError = ref(false)
 const alarmRecords = ref([])
 const alarmLoading = ref(false)
+const presenceRows = ref([])
+const presenceTotal = ref(0)
+const presenceLoading = ref(false)
+const presenceSince = ref(null)
+const presenceReason = ref('')
+const presenceQuery = reactive({ pageNum: 1, pageSize: 10 })
 let telemetryTimer = null
 let relativeTimeTimer = null
 let telemetryRequestId = 0
 let alarmRequestId = 0
+let presenceRequestId = 0
 const relativeTimeNow = ref(Date.now())
 
 const deviceExtensionData = computed(() => parseJson(detailDevice.value?.remark))
@@ -657,6 +742,8 @@ function closeDetail() {
   stopTelemetryPolling()
   alarmRequestId++
   alarmLoading.value = false
+  presenceRequestId++
+  presenceLoading.value = false
   detailLoading.value = false
 }
 async function handleDetailTabChange(tab) {
@@ -669,6 +756,8 @@ async function handleDetailTabChange(tab) {
     }
   } else if (tab === 'alarm') {
     loadAlarms()
+  } else if (tab === 'presence') {
+    loadPresence()
   }
 }
 async function loadTelemetry(manual = false) {
@@ -707,6 +796,49 @@ async function loadAlarms(manual = false) {
     if (requestId === alarmRequestId) alarmLoading.value = false
   }
 }
+function formatHeld(since) {
+  const timestamp = normalizeTimestamp(since)
+  if (!timestamp) return ''
+  const seconds = Math.max(0, Math.floor((relativeTimeNow.value - timestamp) / 1000))
+  if (seconds < 60) return `持续 ${seconds} 秒`
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return `持续 ${minutes} 分钟`
+  const hours = Math.floor(minutes / 60)
+  const remainMinutes = minutes % 60
+  if (hours < 24) return remainMinutes ? `持续 ${hours} 小时 ${remainMinutes} 分钟` : `持续 ${hours} 小时`
+  const days = Math.floor(hours / 24)
+  const remainHours = hours % 24
+  return remainHours ? `持续 ${days} 天 ${remainHours} 小时` : `持续 ${days} 天`
+}
+const presenceHeldText = computed(() => formatHeld(presenceSince.value))
+const presenceHeldTip = computed(() => {
+  if (!presenceSince.value) return ''
+  const reason = presenceReason.value ? `，原因：${presenceReason.value}` : ''
+  return `自 ${formatTimestamp(presenceSince.value)} 起${reason}`
+})
+async function loadPresence(manual = false) {
+  const deviceId = detailDevice.value?.id
+  if (!deviceId || (presenceLoading.value && !manual)) return
+  const requestId = ++presenceRequestId
+  presenceLoading.value = true
+  try {
+    const res = await getDevicePresence(deviceId, {
+      pageNum: presenceQuery.pageNum,
+      pageSize: presenceQuery.pageSize
+    })
+    if (requestId !== presenceRequestId || !detailOpen.value || detailDevice.value?.id !== deviceId) return
+    const data = res.data || {}
+    presenceRows.value = data.rows || []
+    presenceTotal.value = Number(data.total || 0)
+    presenceSince.value = data.since || null
+    presenceReason.value = data.reason || ''
+    if (manual) proxy.$modal.msgSuccess('在线记录已刷新')
+  } catch {
+    if (manual && requestId === presenceRequestId) proxy.$modal.msgError('在线记录刷新失败')
+  } finally {
+    if (requestId === presenceRequestId) presenceLoading.value = false
+  }
+}
 async function openDetail(row) {
   closeDetail()
   activeDetailTab.value = 'detail'
@@ -715,6 +847,12 @@ async function openDetail(row) {
   telemetryUpdatedAt.value = null
   telemetryPollingError.value = false
   alarmRecords.value = []
+  presenceRows.value = []
+  presenceTotal.value = 0
+  presenceSince.value = null
+  presenceReason.value = ''
+  presenceQuery.pageNum = 1
+  presenceQuery.pageSize = 10
   detailOpen.value = true
   detailLoading.value = true
   try {
@@ -727,12 +865,26 @@ async function openDetail(row) {
   }
   if (!detailOpen.value || detailDevice.value?.id !== row.id) return
   detailLoading.value = false
+  loadPresence()
 }
 function syncBadgeClass(row) {
-  if (!row?.syncTotal) return 'off'
-  if (Number(row.syncSuccess) > 0 && Number(row.syncSuccess) >= Number(row.syncTotal)) return 'info'
-  if (String(row.syncLabel || '').includes('失败')) return 'err'
+  const label = String(row?.syncLabel || '')
+  if (label.includes('部分')) return 'warn'
+  if (label.includes('失败')) return 'err'
+  const totalCount = Number(row?.syncTotal)
+  const successCount = Number(row?.syncSuccess)
+  if (totalCount > 0 && successCount >= totalCount) return 'ok'
   return 'off'
+}
+function platformFromTarget(target) {
+  if (!target) return '-'
+  const text = String(target)
+  const idx = text.indexOf('|')
+  return idx > 0 ? text.slice(0, idx).trim() : text
+}
+function onSyncFilter(value) {
+  filters.sync = value || undefined
+  handleQuery()
 }
 
 function openControl(row) {
@@ -814,9 +966,10 @@ async function getList() {
       type: filters.type || null,
       pfCode: filters.pfCode || null,
       online: filters.online || null,
+      // 顶层参数，避免只放在 params 里时绑定丢失，已同步/未同步查出同一批
+      syncStatus: filters.sync || null,
       params: {
         searchValue: (filters.keyword || '').trim() || null,
-        // 同步状态由后端过滤，分页总数才准确
         syncStatus: filters.sync || null
       }
     })
@@ -905,10 +1058,25 @@ async function submitEdit() {
 
 async function openSync(rows) {
   syncTargets.value = (rows || []).slice()
+  syncLogs.value = []
   syncOpen.value = true
+  syncLogsLoading.value = true
   await nextTick()
   upstreamTableRef.value?.clearSelection?.()
   upstreamList.value.forEach((row) => upstreamTableRef.value?.toggleRowSelection?.(row, true))
+  try {
+    const groups = await Promise.all(
+      syncTargets.value
+        .filter((device) => device.syncMessageId)
+        .map(async (device) => {
+          const res = await listMessagePushLogs(device.syncMessageId).catch(() => ({ data: [] }))
+          return (res.data || []).map((log) => ({ ...log, deviceCode: device.code }))
+        })
+    )
+    syncLogs.value = groups.flat()
+  } finally {
+    syncLogsLoading.value = false
+  }
 }
 
 async function confirmSync() {
@@ -1019,6 +1187,9 @@ onBeforeUnmount(() => {
 }
 .detail-tabs :deep(.el-tabs__header) {
   margin-bottom: 20px;
+}
+.status-held {
+  margin-left: 8px;
 }
 .detail-section {
   padding-bottom: 22px;

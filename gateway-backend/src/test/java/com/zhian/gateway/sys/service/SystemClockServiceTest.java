@@ -96,6 +96,57 @@ class SystemClockServiceTest {
     }
 
     @Test
+    void ntpServerMustBeHostnameOrIpv4() {
+        assertEquals(java.util.Collections.singletonList("ntp.aliyun.com"), SystemClockService.parseServers(" ntp.aliyun.com "));
+        assertEquals(java.util.Arrays.asList("192.168.1.1", "ntp.aliyun.com"),
+                SystemClockService.parseServers("192.168.1.1, ntp.aliyun.com"));
+        assertThrows(IllegalArgumentException.class, () -> SystemClockService.parseServers(""));
+        assertThrows(IllegalArgumentException.class, () -> SystemClockService.parseServers("ntp.aliyun.com|reboot"));
+        assertThrows(IllegalArgumentException.class, () -> SystemClockService.parseServers("$(reboot)"));
+        assertThrows(IllegalArgumentException.class, () -> SystemClockService.parseServers("-oPool.ntp.org"));
+        assertThrows(IllegalArgumentException.class, () -> SystemClockService.parseServers("a b c d"));
+    }
+
+    @Test
+    void linuxNtpEnableWritesTimesyncdAndTurnsNtpOn() {
+        SystemClockService.NtpPlan plan = SystemClockService.planNtp("Linux", true,
+                java.util.Collections.singletonList("ntp.aliyun.com"));
+
+        assertEquals(SystemClockService.TIMESYNCD_FILE, plan.configPath);
+        assertEquals("[Time]\nNTP=ntp.aliyun.com\n", plan.configBody);
+        assertEquals("true", plan.required.get(0).get(2));
+        assertTrue(plan.before.get(0).contains(SystemClockService.TIMESYNCD_DIR));
+        // 服务器只出现在配置正文里，不进入 shell
+        assertFalse(String.join(" ", plan.required.get(0)).contains("ntp.aliyun.com"));
+    }
+
+    @Test
+    void linuxNtpDisableOnlyTurnsTheSwitchOff() {
+        SystemClockService.NtpPlan plan = SystemClockService.planNtp("Linux", false, java.util.Collections.emptyList());
+
+        assertEquals(null, plan.configPath);
+        assertEquals(java.util.Collections.singletonList("timedatectl"), java.util.Collections.singletonList(plan.required.get(0).get(0)));
+        assertEquals("false", plan.required.get(0).get(2));
+        assertTrue(plan.optional.isEmpty());
+    }
+
+    @Test
+    void windowsNtpUsesTheServerAsOneArgument() {
+        SystemClockService.NtpPlan plan = SystemClockService.planNtp("Windows 10", true,
+                java.util.Arrays.asList("ntp.aliyun.com", "192.168.1.1"));
+
+        String peer = plan.required.get(0).get(2);
+        assertTrue(peer.startsWith("/manualpeerlist:"));
+        assertTrue(peer.contains("ntp.aliyun.com"));
+        assertTrue(peer.contains("192.168.1.1"));
+        assertFalse(peer.contains("&"));
+
+        SystemClockService.NtpPlan off = SystemClockService.planNtp("Windows 10", false, java.util.Collections.emptyList());
+        assertEquals("/syncfromflags:no", off.required.get(0).get(2));
+        assertTrue(SystemClockService.planNtp("Mac OS X", true, java.util.Collections.singletonList("pool.ntp.org")) == null);
+    }
+
+    @Test
     void allowedRangeCoversTwentyYearsEitherSide() {
         LocalDateTime min = LocalDateTime.ofInstant(Instant.ofEpochMilli(SystemClockService.MIN_MILLIS), ZoneOffset.UTC);
         LocalDateTime max = LocalDateTime.ofInstant(Instant.ofEpochMilli(SystemClockService.MAX_MILLIS), ZoneOffset.UTC);

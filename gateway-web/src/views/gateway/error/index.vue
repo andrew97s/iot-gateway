@@ -44,11 +44,7 @@
       <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
     </el-row>
 
-    <el-table
-      :data="errorList"
-      v-loading="loading"
-      @selection-change="handleSelectionChange"
-    >
+    <el-table :data="errorList" max-height="calc(100vh - 280px)" v-loading="loading" @selection-change="handleSelectionChange">
       <el-table-column align="center" type="selection" width="40" />
       <el-table-column align="center" label="平台" prop="pfCode" width="120">
         <template #default="scope">

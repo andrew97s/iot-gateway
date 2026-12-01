@@ -51,7 +51,7 @@ public class BandHandlerV2 extends BasePlatformHandler<BandDataV2> {
     }
 
     @Override
-    public ProcessInfo doProcessMsg(BandDataV2 data) {
+    public void doProcessMsg(BandDataV2 data) {
         // 获取消息类型
         String dataType = data.getDataType();
         String imei = data.getData() != null ?
@@ -100,8 +100,6 @@ public class BandHandlerV2 extends BasePlatformHandler<BandDataV2> {
             msgList.add(mqMessage);
             info = ProcessInfo.newAlarm(device  , JSON.toJSONString(data) ,  msgList);
         }
-
-        return info;
     }
 
     private MqMessage.Facility extractFacility(BandDataV2 bandData, ZaSysDevice device) {
