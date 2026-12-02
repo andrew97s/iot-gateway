@@ -7,6 +7,7 @@
 export const MSG_TYPE_META = {
   alarm: { label: '告警', color: '#dc2626', cls: 'red' },
   telemetry: { label: '监测', color: '#2563eb', cls: 'blue' },
+  business: { label: '业务', color: '#0f766e', cls: 'cyan' },
   device_add: { label: '设备新增', color: '#16a34a', cls: 'green' },
   device_upd: { label: '设备更新', color: '#0891b2', cls: 'cyan' },
   device_del: { label: '设备删除', color: '#64748b', cls: 'gray' },

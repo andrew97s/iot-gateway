@@ -27,7 +27,7 @@ public class EastwitApi {
         AsyncManager.me().execute(new TimerTask() {
             @Override
             public void run() {
-                ewVideoGatewayHandler.processMsg(msg);
+                ewVideoGatewayHandler.handle(msg);
             }
         });
         return R.success();

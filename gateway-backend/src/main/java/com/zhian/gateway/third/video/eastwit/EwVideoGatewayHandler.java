@@ -1,30 +1,22 @@
 package com.zhian.gateway.third.video.eastwit;
 
-import cn.hutool.core.util.StrUtil;
-import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONObject;
 import com.zhian.gateway.common.config.ZhianConfig;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.common.utils.file.FileUtils;
-import com.zhian.gateway.core.message.MsgProcessContext;
+import com.zhian.gateway.consts.MessageConstants;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysError;
 import com.zhian.gateway.third.common.BasePlatformHandler;
-import com.zhian.gateway.third.common.bo.DeviceSyncInfo;
-import com.zhian.gateway.third.common.bo.DeviceUpdReq;
-import com.zhian.gateway.third.common.bo.ProcessInfo;
+import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
 import com.zhian.gateway.third.common.constants.DeviceType;
-import com.zhian.gateway.third.common.util.DeviceUtil;
 import com.zhian.gateway.third.utils.VideoUtil;
 import com.zhian.gateway.third.video.eastwit.vo.GatewayVideoInfo;
 import com.zhian.gateway.third.vo.ControlVo;
-import com.zhian.gateway.third.vo.MqMessage;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.RestTemplate;
 
 import java.io.File;
 import java.util.*;
@@ -63,13 +55,11 @@ public class EwVideoGatewayHandler extends BasePlatformHandler {
      */
     @Override
     @SuppressWarnings("unchecked")
-    public void doProcessMsg(Object msgObject) {
+    public void doHandle(Object msgObject) {
         if (Objects.isNull(msgObject)) {
             return;
         }
-        List<MqMessage> msgList = new ArrayList<>();
         GatewayVideoInfo videoInfo = JSONObject.parseObject(msgObject.toString(), GatewayVideoInfo.class);
-        // 添加视频网关设备
         GatewayVideoInfo.GatewayInfo gatewayInfo = videoInfo.getGatewayInfo();
         ZaSysDevice gateway = gatewayMap.get(gatewayInfo.getGatewayId());
         if (gateway == null) {
@@ -85,13 +75,10 @@ public class EwVideoGatewayHandler extends BasePlatformHandler {
             gateway.setPfCode(PLATFORM_NAME);
             deviceService.insertZaSysDevice(gateway);
             gatewayMap.put(gatewayInfo.getGatewayId(), gateway);
-            msgList.add(DeviceUtil.genMessage(DeviceUpdReq.newAddReq(gateway, null)));
-        }
-        // 网关在线
-        else if (gateway.getOnline().equalsIgnoreCase("0")) {
-            gateway.setOnline("1");
-            deviceService.updateZaSysDevice(gateway);
-            msgList.add(DeviceUtil.genMessage(DeviceUpdReq.newOnlineReq(gateway, null)));
+            report(MessageBuilder.buildDevice(gateway, MessageConstants.MSG_TYPE_DEVICE_ADD, "视频网关接入"));
+            markOnline(gateway, "视频网关接入");
+        } else {
+            markOnline(gateway, "视频网关在线");
         }
 
         ZaSysDevice dc = new ZaSysDevice();
@@ -108,21 +95,20 @@ public class EwVideoGatewayHandler extends BasePlatformHandler {
                 camera.setNet(gateway.getCode());
                 camera.setPfCode(PLATFORM_NAME);
                 deviceService.insertZaSysDevice(camera);
-                msgList.add(DeviceUtil.genMessage(DeviceUpdReq.newAddReq(camera, null)));
+                report(MessageBuilder.buildDevice(camera, MessageConstants.MSG_TYPE_DEVICE_ADD, "视频网关接入"));
+                if ("0".equals(camera.getOnline())) {
+                    markOffline(camera, "视频网关接入");
+                } else if ("1".equals(camera.getOnline())) {
+                    markOnline(camera, "视频网关接入");
+                }
             }
-            // 设备在线、离线状态
-            else if (!old.getOnline().equalsIgnoreCase(camera.getOnline())) {
-                old.setOnline(camera.getOnline());
-                deviceService.updateZaSysDevice(old);
-                boolean offline = StrUtil.equals(camera.getOnline(), "0");
-                msgList.add(
-                        DeviceUtil.genMessage(
-                                offline ?
-                                        DeviceUpdReq.newOfflineReq(old, null) :
-                                        DeviceUpdReq.newOnlineReq(old, null)
-                        )
-                );
-            } else if (!old.getRemark().equalsIgnoreCase(camera.getRemark())) {
+            else if (camera.getOnline() != null && !camera.getOnline().equalsIgnoreCase(old.getOnline())) {
+                if ("0".equals(camera.getOnline())) {
+                    markOffline(old, "视频网关上报离线");
+                } else {
+                    markOnline(old, "视频网关上报在线");
+                }
+            } else if (camera.getRemark() != null && !camera.getRemark().equalsIgnoreCase(old.getRemark())) {
                 old.setRemark(camera.getRemark());
                 deviceService.updateZaSysDevice(old);
             }
@@ -130,22 +116,15 @@ public class EwVideoGatewayHandler extends BasePlatformHandler {
         if (!oldMap.isEmpty()) {
             for (ZaSysDevice camera : oldMap.values()) {
                 deviceService.deleteZaSysDeviceById(camera.getId());
-                msgList.add(DeviceUtil.genMessage(DeviceUpdReq.newDelReq(camera, null)));
+                report(MessageBuilder.buildDevice(camera, MessageConstants.MSG_TYPE_DEVICE_DEL, "视频网关同步删除"));
             }
         }
         cache.setCacheMapValue(PLATFORM_NAME, gatewayInfo.getGatewayId(), System.currentTimeMillis());
-
-        ProcessInfo.newDevice(gateway, JSON.toJSONString(videoInfo), msgList);
     }
 
     @Override
-    public String getPlatform() {
+    public String getCode() {
         return PLATFORM_NAME;
-    }
-
-    @Override
-    public String getProtocol() {
-        return PROTOCOL_NAME;
     }
 
     @Override

@@ -8,14 +8,13 @@ import com.zhian.gateway.common.exception.ServiceException;
 import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.common.utils.http.HttpUtils;
 import com.zhian.gateway.consts.DeviceConstants;
-import com.zhian.gateway.core.message.Message;
-import com.zhian.gateway.core.message.MsgProcessContext;
+import com.zhian.gateway.core.message.bo.Message;
+import com.zhian.gateway.core.message.bo.MsgProcessContext;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysPlatform;
-import com.zhian.gateway.third.PluginHealthResult;
+import com.zhian.gateway.core.plugin.PluginHealthResult;
 import com.zhian.gateway.sys.utils.MessageUtil;
 import com.zhian.gateway.third.common.BasePlatformHandler;
-import com.zhian.gateway.third.common.bo.ProcessInfo;
 import com.zhian.gateway.third.jadebird.util.JbMqUtil;
 import com.zhian.gateway.third.jadebird.util.JbProtocolParser;
 import com.zhian.gateway.third.jadebird.vo.HrpDeivceVo;
@@ -99,7 +98,7 @@ public class JadebirdInnerHandler extends BasePlatformHandler {
             if (monitorMsg == null) {
                 throw new ServiceException("消息体为空");
             }
-            processMsg(monitorMsg);
+            handle(monitorMsg);
             RabbitMqUtil.ack(channel, deliveryTag);
         } catch (ServiceException e) {
             log.error("消息无法处理, drop: {}", e.getMessage());
@@ -142,13 +141,8 @@ public class JadebirdInnerHandler extends BasePlatformHandler {
     }
 
     @Override
-    public String getPlatform() {
+    public String getCode() {
         return PLATFORM_NAME;
-    }
-
-    @Override
-    public String getProtocol() {
-        return PROTOCOL_NAME;
     }
 
     /**
@@ -381,9 +375,9 @@ public class JadebirdInnerHandler extends BasePlatformHandler {
      * @return info
      */
     @Override
-    public void doProcessMsg(Object msgObj) {
+    public void doHandle(Object msgObj) {
         MonitorMsg monitorMsg = JSONObject.parseObject(msgObj.toString(), MonitorMsg.class);
-        ZaSysDevice sysDevice = JbProtocolParser.requireDevice(monitorMsg.getFacility(), getPlatform());
+        ZaSysDevice sysDevice = JbProtocolParser.requireDevice(monitorMsg.getFacility(), getCode());
 
         if (sysDevice == null) {
             log.error("处理青鸟云设备失败,注册设备失败!");

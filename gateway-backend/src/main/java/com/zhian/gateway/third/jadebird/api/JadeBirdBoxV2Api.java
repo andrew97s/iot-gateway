@@ -98,12 +98,12 @@ public class JadeBirdBoxV2Api {
         String results = "Y";
         int log = 0;
         try {
-            handler.processMsg(boxMsg);
+            handler.handle(boxMsg);
         } catch (Exception e) {
             e.printStackTrace();
             log = errorService.log(
                     ZaSysError.TYPE_MQ,
-                    handler.getPlatform(),
+                    handler.getCode(),
                     "消息处理失败: " + e.getMessage(), boxMsg.getMsg()
             );
             results = "N";
@@ -121,7 +121,7 @@ public class JadeBirdBoxV2Api {
             messageService.log(MessageUtil.getDevice(), boxMsg.getType(), boxMsg.getMsg(), results);
         }
         else if (!boxMsg.getType().equalsIgnoreCase(BoxMsg.TYPE_HEARTBEAT) && log == 0) {
-            errorService.log(ZaSysError.TYPE_MQ, handler.getPlatform(), "消息被忽略", boxMsg.getMsg());
+            errorService.log(ZaSysError.TYPE_MQ, handler.getCode(), "消息被忽略", boxMsg.getMsg());
         }
     }
 

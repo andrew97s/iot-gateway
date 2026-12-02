@@ -16,13 +16,14 @@ import com.zhian.gateway.sys.domain.ZaSysPlatform;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
 import com.zhian.gateway.sys.service.IZaSysMessageService;
 import com.zhian.gateway.sys.service.IZaSysPlatformService;
-import com.zhian.gateway.third.ThirdApplicationRunner;
-import com.zhian.gateway.third.ThirdHandler;
-import com.zhian.gateway.third.common.bo.ProcessInfo;
-import com.zhian.gateway.third.gw.MessageSyncHandler;
-import com.zhian.gateway.core.message.Message;
-import com.zhian.gateway.core.message.MessageEnvelopes;
+import com.zhian.gateway.core.plugin.ThirdApplicationRunner;
+import com.zhian.gateway.core.plugin.ThirdHandler;
+import com.zhian.gateway.core.message.bo.ProcessInfo;
+import com.zhian.gateway.core.message.bo.Message;
+import com.zhian.gateway.core.message.bo.MessageEnvelopes;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
+import com.zhian.gateway.sys.service.IZaSysUpstreamService;
+import com.zhian.gateway.sys.service.impl.ZaUpstreamService;
 import com.zhian.gateway.third.vo.ControlVo;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,8 +41,6 @@ import java.util.stream.Collectors;
 @Service
 @Slf4j
 public class DeviceServiceImpl implements IDeviceService {
-    public static final String CACHE_KEY = "device_push";
-    public static final Long PUSH_PERIOD = 60 * 60 * 1000L;
     @Autowired
     private IZaSysDeviceService deviceService;
     @Autowired
@@ -50,6 +49,8 @@ public class DeviceServiceImpl implements IDeviceService {
     private IZaSysMessageService messageService;
     @Autowired
     private Cache cache;
+    @Autowired
+    private ZaUpstreamService upstreamService;
 
     @Override
     public R playUrl(VideoRequest videoRequest) {
@@ -140,7 +141,6 @@ public class DeviceServiceImpl implements IDeviceService {
         Runnable job = () -> {
             int page = 1;
             int limit = 3;
-            MessageSyncHandler gatewayHandler = SpringUtils.getBean("gatewayHandler", MessageSyncHandler.class);
             Map<String, ZaSysPlatform> platformMap = zaSysPlatformService.selectZaSysPlatformList(new ZaSysPlatform())
                     .stream().collect(Collectors.toMap(ZaSysPlatform::getCode, ZaSysPlatform->ZaSysPlatform));
             try{
@@ -160,8 +160,8 @@ public class DeviceServiceImpl implements IDeviceService {
                                     sysDevice, MessageConstants.MSG_TYPE_DEVICE_ADD, "人工同步设备档案");
                             String json = MessageEnvelopes.toJson(message);
                             // 人工操作：忽略通道熔断，立即推送并记录结果
-                            List<MessageSyncHandler.UpstreamPushResult> results =
-                                    gatewayHandler.pushToUpstreams(json, codes, true);
+                            List<ZaUpstreamService.UpstreamPushResult> results =
+                                    upstreamService.pushToUpstreams(json, codes, true);
                             ProcessInfo info = new ProcessInfo();
                             Date now = new Date();
                             info.setDevice(sysDevice);

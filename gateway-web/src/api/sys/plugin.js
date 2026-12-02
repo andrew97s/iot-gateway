@@ -64,6 +64,10 @@ export function testPluginConnection(instanceId) {
   return request({ url: `/sys/plugin/instances/${instanceId}/test`, method: 'post' })
 }
 
+export function syncPluginDevices(instanceId) {
+  return request({ url: `/sys/plugin/instances/${instanceId}/sync-device`, method: 'post' })
+}
+
 export function getPluginInstanceStats(instanceId) {
   return request({ url: `/sys/plugin/instances/${instanceId}/stats`, method: 'get' })
 }

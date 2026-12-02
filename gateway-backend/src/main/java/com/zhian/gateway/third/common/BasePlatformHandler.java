@@ -4,18 +4,12 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.date.DateUtil;
 import cn.hutool.core.util.StrUtil;
 import com.alibaba.fastjson2.JSON;
-import com.alibaba.fastjson2.JSONObject;
 import com.zhian.gateway.common.constant.Constants;
 import com.zhian.gateway.common.core.cache.Cache;
 import com.zhian.gateway.common.core.domain.R;
-import com.zhian.gateway.common.utils.spring.SpringUtils;
 import com.zhian.gateway.common.utils.uuid.SnowflakeIdWorker;
-import com.zhian.gateway.core.delivery.MessageDeliveryService;
-import com.zhian.gateway.core.message.AlarmPayload;
-import com.zhian.gateway.core.message.DeviceStatePayload;
-import com.zhian.gateway.core.message.Message;
-import com.zhian.gateway.core.message.MessageDevice;
-import com.zhian.gateway.core.message.MsgProcessContext;
+import com.zhian.gateway.core.message.sync.MessageDeliveryService;
+import com.zhian.gateway.core.message.bo.*;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
 import com.zhian.gateway.sys.domain.ZaAlarmType;
 import com.zhian.gateway.sys.domain.ZaMonitorType;
@@ -23,24 +17,14 @@ import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysPlatform;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
 import com.zhian.gateway.sys.service.IZaSysErrorService;
-import com.zhian.gateway.sys.service.IZaSysMessageService;
-import com.zhian.gateway.presence.DevicePresenceService;
+import com.zhian.gateway.core.presence.DevicePresenceService;
 import com.zhian.gateway.sys.service.TypeMappingService;
 import com.zhian.gateway.sys.utils.MessageUtil;
-import com.zhian.gateway.third.PluginHealthResult;
-import com.zhian.gateway.third.ThirdHandler;
-import com.zhian.gateway.third.cascade.CascadeHandler;
-import com.zhian.gateway.third.common.bo.DeviceSyncInfo;
-import com.zhian.gateway.third.common.bo.DeviceUpdReq;
-import com.zhian.gateway.third.common.bo.ProcessInfo;
-import com.zhian.gateway.third.common.bo.SyncDevice;
-import com.zhian.gateway.third.common.util.DeviceUtil;
-import com.zhian.gateway.third.gw.MessageSyncHandler;
-import com.zhian.gateway.third.jadebird.vo.Facility;
+import com.zhian.gateway.core.plugin.PluginHealthResult;
+import com.zhian.gateway.core.plugin.ThirdHandler;
+import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
 import com.zhian.gateway.third.vo.ControlVo;
-import com.zhian.gateway.third.vo.MqMessage;
 import lombok.extern.slf4j.Slf4j;
-import org.checkerframework.checker.units.qual.N;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -63,11 +47,7 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
     @Autowired
     protected Cache cache;
     @Autowired
-    protected MessageSyncHandler messageSyncHandler;
-    @Autowired
     protected MessageDeliveryService deliveryService;
-    @Autowired
-    protected CascadeHandler cascadeHandler;
     @Autowired
     protected IZaSysDeviceService deviceService;
     @Autowired
@@ -94,7 +74,6 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
         return running && platform != null;
     }
 
-    @Override
     public PluginHealthResult checkHealth() {
         if (!isAlive()) {
             return PluginHealthResult.unhealthy("插件运行资源未就绪");
@@ -102,7 +81,6 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
         return PluginHealthResult.healthy(getConnectionInfo());
     }
 
-    @Override
     public String getConnectionInfo() {
         if (!isAlive()) {
             return "插件已停止";
@@ -119,17 +97,59 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
         return running;
     }
 
+    /**
+     * 当前插件实例绑定的平台配置，供同进程里的对接服务读取。  @return  the za sys platform
+     */
+    public ZaSysPlatform currentPlatform() {
+        return platform;
+    }
+
     @Override
     public boolean stop() {
-        log.info("停止插件:{}", getPlatform());
+        log.info("停止插件:{}", getCode());
         this.platform = null;
         running = false;
         return true;
     }
 
-    @Override
-    public void syncDevice() {
+    public DeviceSyncInfo syncDevice() {
+        return DeviceSyncInfo.fail("当前插件没有可主动拉取的设备");
+    }
 
+    /**
+     * 在一次处置上下文里执行全量同步，产出的统一消息随本次同步一起落库并推送。
+     * 已经处在报文处理线程里时并入外层上下文，不提前清掉。
+     *
+     * @param label the label
+     * @param task  the task
+     * @return the device sync info
+     */
+    protected DeviceSyncInfo openSync(String label, Callable<DeviceSyncInfo> task) {
+        if (platform == null) {
+            return DeviceSyncInfo.fail("插件未初始化");
+        }
+        ProcessInfo outer = MsgProcessContext.getProcessInfo();
+        try {
+            if (outer == null) {
+                MsgProcessContext.start(label, platform);
+            }
+            DeviceSyncInfo info = task.call();
+            return info == null ? DeviceSyncInfo.success(0) : info;
+        } catch (Exception e) {
+            log.error("{}同步设备失败", getCode(), e);
+            MsgProcessContext.failed(e.getMessage());
+            return DeviceSyncInfo.fail(StrUtil.blankToDefault(e.getMessage(), "同步设备失败"));
+        } finally {
+            if (outer == null) {
+                try {
+                    reportMessage(MsgProcessContext.finishAndGet());
+                } catch (Exception e) {
+                    log.error("记录设备同步消息失败", e);
+                } finally {
+                    MsgProcessContext.clear();
+                }
+            }
+        }
     }
 
     /**
@@ -142,7 +162,7 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
     }
 
     /**
-     * Do control ajax result.
+     * 子类实现反控逻辑
      *
      * @param controlVo the control vo
      * @return the ajax result
@@ -192,13 +212,15 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
                 }
             }
         }
-        if (result != null && !result.containsKey("commandId")) {
+        if (!result.containsKey("commandId")) {
             result.put("commandId", controlVo.getEventId());
         }
         return result;
     }
 
-    /** 反控日志里的原始内容：指令本身，不含整份设备档案 */
+    /**
+     * 反控日志里的原始内容：指令本身，不含整份设备档案
+     */
     private static String controlRecord(ControlVo controlVo) {
         Map<String, Object> record = new LinkedHashMap<>();
         record.put("commandId", controlVo.getEventId());
@@ -211,22 +233,21 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
     }
 
     /**
-     * 提供子类实现msgObj自动类型转换
+     * 子类实现解析逻辑
      *
      * @param msgObj the msg obj
-     * @return the process info
      */
-    protected void doProcessMsg(T msgObj) {
+    protected void doHandle(T msgObj) {
     }
 
     /**
-     * 默认调用{@link #doProcessMsg(Object)}实现msgObject自动类型转换
+     * 默认调用{@link #doHandle(Object)}实现msgObject自动类型转换
      *
      * @param msgObject msgObject
      */
     @Override
     @SuppressWarnings("unchecked")
-    public void processMsg(Object msgObject) {
+    public void handle(Object msgObject) {
         if (Objects.isNull(msgObject)) {
             return;
         }
@@ -236,27 +257,23 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
         try {
             MsgProcessContext.start(msgObject, platform);
             if (!isAlive()) {
-                String msg = String.format("处理:%s消息失败,插件已停止!", getPlatform());
+                String msg = String.format("处理:%s消息失败,插件已停止!", getCode());
                 MsgProcessContext.failed(msg);
                 return;
             }
-            doProcessMsg((T) msgObject);
-            ProcessInfo info = MsgProcessContext.getProcessInfo();
-            if (info != null && CollUtil.isNotEmpty(info.getMsgList())) {
-                // 处理后置业务（设备在线状态同步）
-                postProcess(info);
-            }
+            doHandle((T) msgObject);
+            MsgProcessContext.getProcessInfo();
         } catch (Exception e) {
-            log.error("处理{}消息发生异常", getPlatform(), e);
+            log.error("处理{}消息发生异常", getCode(), e);
             MsgProcessContext.failed(e.getMessage());
         } finally {
             // 清除设备信息
             MessageUtil.clear();
             try {
                 // 记录日志（原始报文 + 统一消息）并异步推送上级平台
-                logMessage(MsgProcessContext.finishAndGet());
+                reportMessage(MsgProcessContext.finishAndGet());
             } catch (Exception e) {
-                log.error("记录并推送{}消息失败", getPlatform(), e);
+                log.error("记录并推送{}消息失败", getCode(), e);
             } finally {
                 if (outer != null) {
                     MsgProcessContext.setProcessInfo(outer);
@@ -273,7 +290,7 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
      *
      * @param info the info
      */
-    protected void logMessage(ProcessInfo info) {
+    protected void reportMessage(ProcessInfo info) {
         if (info == null || CollUtil.isEmpty(info.getMsgList())) {
             return;
         }
@@ -287,174 +304,150 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
      * @param rawDevice   设备原始消息
      */
     protected void manualSyncDevice(Callable<ZaSysDevice> fetchDevice, String rawDevice) {
+        ProcessInfo outer = MsgProcessContext.getProcessInfo();
         try {
-            MsgProcessContext.start(rawDevice, platform);
-
+            if (outer == null) {
+                MsgProcessContext.start(rawDevice, platform);
+            }
             ZaSysDevice device = fetchDevice.call();
-
-            MsgProcessContext.getProcessInfo().setDevice(device);
+            if (MsgProcessContext.getProcessInfo() != null) {
+                MsgProcessContext.getProcessInfo().setDevice(device);
+            }
         } catch (Exception e) {
             log.error("手动同步设备失败", e);
             MsgProcessContext.failed(e.getMessage());
-        } finally {
-            try {
-                logMessage(MsgProcessContext.finishAndGet());
-            } catch (Exception e) {
-                log.error("记录并推送设备同步消息失败", e);
-            } finally {
-                MsgProcessContext.clear();
-            }
         }
-    }
-
-    /**
-     * 根据产出的消息同步设备在线状态：
-     * 设备状态消息（device_online / device_offline），以及厂商以告警形式上报的上下线（54 在线 / 55 离线）。
-     */
-    private void postProcess(ProcessInfo info) {
-        List<Message> msgList = info.getMsgList().stream().filter(Objects::nonNull).collect(Collectors.toList());
-        if (msgList.isEmpty()) {
-            return;
-        }
-        if (info.getDevice() == null && msgList.get(0).getDevice() != null
-                && msgList.get(0).getDevice().getDeviceId() > 0) {
-            info.setDevice(deviceService.selectZaSysDeviceById(msgList.get(0).getDevice().getDeviceId()));
-        }
-
-        for (Message msg : msgList) {
-            String online = null;
-            if (msg.getPayload() instanceof DeviceStatePayload) {
-                online = ((DeviceStatePayload) msg.getPayload()).getOnline();
-            }
-            else if (msg.getPayload() instanceof AlarmPayload) {
-                String code = ((AlarmPayload) msg.getPayload()).getCode();
-                if (StrUtil.equals(code, "55")) {
-                    online = DeviceStatePayload.OFFLINE;
-                } else if (StrUtil.equals(code, "54")) {
-                    online = DeviceStatePayload.ONLINE;
+        finally {
+            if (outer == null) {
+                try {
+                    reportMessage(MsgProcessContext.finishAndGet());
+                } catch (Exception e) {
+                    log.error("记录并推送设备同步消息失败", e);
+                } finally {
+                    MsgProcessContext.clear();
                 }
             }
-            if (online == null) {
-                continue;
-            }
-            // 一次处置可能涉及多台设备（网关 + 子设备），状态要落到消息自己的设备上
-            ZaSysDevice device = info.getDevice();
-            if (msg.getDevice() != null && msg.getDevice().getDeviceId() > 0
-                    && (device == null || !Objects.equals(device.getId(), msg.getDevice().getDeviceId()))) {
-                device = deviceService.selectZaSysDeviceById(msg.getDevice().getDeviceId());
-            }
-            if (device == null) {
-                continue;
-            }
-            String reason = null;
-            if (msg.getPayload() instanceof DeviceStatePayload) {
-                reason = ((DeviceStatePayload) msg.getPayload()).getReason();
-            }
-            DevicePresenceService presence = SpringUtils.getBean(DevicePresenceService.class);
-            // 这条消息本身就是状态通知，落库时不再重复推送
-            if (DeviceStatePayload.OFFLINE.equals(online)) {
-                presence.explicitOffline(device, StrUtil.blankToDefault(reason, "设备上报离线"), false);
-            } else {
-                presence.explicitOnline(device, StrUtil.blankToDefault(reason, "设备上报在线"), false);
-            }
         }
     }
 
-    public ZaMonitorType fetchMonitorType(String code) {
-        TypeMappingService typeMapping = SpringUtils.getBean(TypeMappingService.class);
-        Optional<ZaMonitorType> type = typeMapping.resolveMonitorType(getPlatform(), code);
-        if (!type.isPresent()) {
-            throw new IllegalArgumentException("获取(" + getPlatform() + ")监测值类型失败:" + code + "未注册!");
-        }
-
-        return type.get();
-    }
-
     /**
-     * 推送告警消息
+     * 标记设备在线
      *
-     * @param device    平台设备信息
-     * @param eventType 告警事件类型(源告警类型)
-     * @param msg       源告警消息体
-     * @return the mq message
+     * @param device the device
+     * @param reason the reason
      */
-    public MqMessage genAlarm(ZaSysDevice device, String eventType, String msg) {
-        return genAlarm(device, eventType, null, msg);
+    public void markOnline(ZaSysDevice device, String reason) {
+        devicePresenceService.explicitOnline(device, reason);
     }
 
     /**
-     * Push alarm mq message.
+     * 标记设备离线
      *
-     * @param device    the device
-     * @param eventType the event type
-     * @param imageUrl  the image url
-     * @param msg       the msg
-     * @return the mq message
+     * @param device the device
+     * @param reason the reason
      */
-    public MqMessage genAlarm(ZaSysDevice device, String eventType, String imageUrl, String msg) {
-        // 提取基础设备信息
-        MqMessage.Facility facility = new MqMessage.Facility();
-        facility.setType(device.getType());
-        facility.setCode(device.getCode());
-        facility.setName(device.getName());
-        facility.setModel(device.getModel());
-        facility.setNet(device.getNet());
-        facility.setWireless(Constants.YES.equals(device.getWireless()));
-        facility.setOnLine(Constants.YES.equals(device.getOnline()));
-
-        // 推送告警
-        return MqMessage.createAlarm(
-                device.getId(),
-                getProtocol(),
-                facility,
-                eventType,
-                msg,
-                imageUrl
-        );
+    public void markOffline(ZaSysDevice device, String reason) {
+        devicePresenceService.explicitOffline(device, reason);
     }
 
-
     /**
-     * 推送消息（兼容还在使用旧事件模型 MqMessage 的插件）。
-     * 在这里转成统一消息信封：处于一次消息处置过程中时并入本次处置，由基类统一记录和推送；
-     * 否则（定时同步、接口回调等）单独提交。上级平台看到的格式与新插件完全一致。
+     * 处在报文处理中时并入本次处置，否则单独投递（同步线程、回调线程）。
      *
      * @param message the message
      */
-    public void consumeMsg(MqMessage message) {
+    public void report(Message message) {
         if (message == null) {
             return;
         }
-        Message unified = messageSyncHandler.toMessage(message);
         if (MsgProcessContext.isActive()) {
-            MsgProcessContext.addMsg(unified);
+            MsgProcessContext.addMsg(message);
         } else {
-            deliveryService.submitStandalone(unified, message.getMsgData());
-        }
-        //推送到级联上级（级联通道沿用原始事件格式）
-        try {
-            cascadeHandler.pushMsg(message);
-        } catch (Exception e) {
-            log.warn("级联推送失败: {}", e.getMessage());
+            deliveryService.submitStandalone(message, null);
         }
     }
 
-    public void collectAlarm(ZaSysDevice device , String alarmImg, String alias ) {
-        collectAlarm(device, alarmImg, alias, "");
+    /**
+     * 上报告警
+     *
+     * @param device the device
+     * @param alias  告警原始代码
+     * @param desc   告警描述
+     * @param picUrl 告警图片
+     */
+    public void reportAlarm(ZaSysDevice device, String alias, String desc, String picUrl) {
+        reportAlarm(device, alias, desc, picUrl, AlarmPayload.STATE_ACTIVE);
     }
 
-    public void collectAlarm(ZaSysDevice device , String alarmImg, String alias , String desc) {
-        TypeMappingService mappingService = SpringUtils.getBean(TypeMappingService.class);
-        Optional<ZaAlarmType> type = mappingService.resolveAlarmType(getPlatform(), alias);
-        if (!type.isPresent()) {
-            String errMsg = String.format("告警类型%s未注册!", alias);
-            MsgProcessContext.failed(errMsg);
+    /**
+     * 告警类型未配置时保留厂商编码，避免整条告警被丢掉。  @param device the device
+     *
+     * @param alias  the alias
+     * @param desc   the desc
+     * @param picUrl the pic url
+     * @param state  the state
+     */
+    public void reportAlarm(ZaSysDevice device, String alias, String desc, String picUrl, String state) {
+        ZaAlarmType alarm = typeMappingService.resolveAlarmType(getCode(), alias).orElse(null);
+        if (alarm == null) {
+            alarm = new ZaAlarmType();
+            alarm.setCode(alias);
+            alarm.setName(StrUtil.blankToDefault(desc, alias));
         }
-        else {
-            MsgProcessContext.addMsg(
-                    MessageBuilder.buildAlarm(device, type.get(), desc, alarmImg)
-            );
+        if (StrUtil.isBlank(desc)) {
+            desc = alarm.getName();
+        }
+        report(MessageBuilder.buildAlarm(device, alarm, desc, picUrl, state));
+    }
+
+    /**
+     * 上报业务数据
+     *
+     * @param device the device
+     * @param code   the code
+     * @param name   the name
+     * @param picUrl the pic url
+     * @param data   the data
+     */
+    protected void reportBusiness(ZaSysDevice device, String code, String name, String picUrl, Map<String, Object> data) {
+        report(MessageBuilder.buildBusiness(device, code, name, picUrl, data));
+    }
+
+    /**
+     * 上报监测数据
+     *
+     * @param device      the device
+     * @param telemetries the telemetries
+     */
+    protected void reportTelemetry(ZaSysDevice device, List<TelemetryPayload.Telemetry> telemetries) {
+        if (device == null || CollUtil.isEmpty(telemetries)) {
+            return;
+        }
+        List<TelemetryPayload.Telemetry> items = telemetries.stream().filter(Objects::nonNull).collect(Collectors.toList());
+        if (!items.isEmpty()) {
+            report(MessageBuilder.buildTelemetry(device, items));
         }
     }
 
+    /**
+     * 优先用监测类型表，没有映射时按传入的编码和名称透传。
+     *
+     * @param code  监测原始代码
+     * @param name  监测名称
+     * @param value 监测值
+     * @param unit  监测值单位
+     * @return the telemetry payload . telemetry
+     */
+    protected TelemetryPayload.Telemetry telemetryItem(String code, String name, String value, String unit) {
+        if (StrUtil.isBlank(value)) {
+            return null;
+        }
+        ZaMonitorType type = typeMappingService.resolveMonitorType(getCode(), code).orElse(null);
+        if (type == null) {
+            type = new ZaMonitorType();
+            type.setCode(code);
+            type.setName(name);
+            type.setUnit(unit);
+        }
+        return MessageBuilder.builderTelemetry(type, value, name);
+    }
 }

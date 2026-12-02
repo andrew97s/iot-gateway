@@ -3,33 +3,29 @@ package com.zhian.gateway.third.jadebird.util;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ArrayUtil;
 import cn.hutool.core.util.StrUtil;
+import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONObject;
 import com.zhian.gateway.common.core.cache.Cache;
 import com.zhian.gateway.common.exception.ServiceException;
-import com.zhian.gateway.common.exception.job.TaskException;
 import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.common.utils.spring.SpringUtils;
 import com.zhian.gateway.consts.DeviceConstants;
-import com.zhian.gateway.core.message.Message;
-import com.zhian.gateway.core.message.MsgProcessContext;
-import com.zhian.gateway.core.message.TelemetryPayload;
+import com.zhian.gateway.core.message.bo.Message;
+import com.zhian.gateway.core.message.bo.TelemetryPayload;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
-import com.zhian.gateway.framework.cache.RedisCache;
-import com.zhian.gateway.presence.DevicePresenceService;
+import com.zhian.gateway.core.presence.DevicePresenceService;
 import com.zhian.gateway.sys.domain.*;
-import com.zhian.gateway.sys.mapper.ZaAlarmTypeMapper;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
 import com.zhian.gateway.sys.service.TypeMappingService;
-import com.zhian.gateway.third.common.bo.SyncDevice;
-import com.zhian.gateway.third.common.util.DeviceUtil;
-import com.zhian.gateway.third.jadebird.JadebirdCloudHandler;
+import com.zhian.gateway.core.presence.bo.SyncDevice;
+import com.zhian.gateway.third.common.constants.DeviceType;
+import com.zhian.gateway.core.presence.util.DeviceUtil;
 import com.zhian.gateway.third.jadebird.vo.ElectricVo;
 import com.zhian.gateway.third.jadebird.vo.Facility;
 import com.zhian.gateway.third.jadebird.vo.MonitorMsg;
 import com.zhian.gateway.third.jadebird.vo.StatInfo;
 import lombok.extern.slf4j.Slf4j;
 
-import java.lang.reflect.Field;
 import java.math.BigDecimal;
 import java.util.*;
 
@@ -63,9 +59,10 @@ public class JbProtocolParser {
             mf.setNet(StrUtil.isNotBlank(net) ? net.toLowerCase() : "");
         }
 
-        // 当前设备归属的网关设备编码,生成网关设备
+        // 同步网关
         ZaSysDevice sysDevice = syncNet(mf, pfCode);
 
+        // 同步设备
         if (mf.getNet() != null && !StrUtil.equals(addrStr, net)) {
             sysDevice = syncFacility(mf, pfCode);
         }
@@ -82,12 +79,7 @@ public class JbProtocolParser {
         String fsn = mf.getAddrStr() == null ? "" : mf.getAddrStr().trim();
 
         // 解析设备类型
-        TypeMappingService typeMapping = SpringUtils.getBean(TypeMappingService.class);
-        Optional<ZaDeviceType> mfType = typeMapping.resolveDeviceType(pfCode, mf.getFacilitiesTypeCode() + "");
-        String typeCode = "currencyComponent";
-        if (mfType.isPresent()) {
-            typeCode = mfType.get().getCode();
-        }
+        String typeCode = resolveDeviceType(mf, pfCode);
 
         IZaSysDeviceService deviceService = SpringUtils.getBean(IZaSysDeviceService.class);
 
@@ -102,9 +94,10 @@ public class JbProtocolParser {
                         .code(code)
                         .name(code)
                         .net(net)
-                        .typeCode(mf.getFacilitiesTypeCode() == null ? "FAC" : typeCode)
+                        .typeCode(DeviceType.FAC)
                         .pfCode(pfCode)
                         .wireless("0")
+                        .remark(JSON.toJSONString(mf))
                         .build();
                 ctlDevice = DeviceUtil.syncDevice(syncDevice);
             }
@@ -124,9 +117,9 @@ public class JbProtocolParser {
         ZaSysDevice componentDevice = deviceService.selectZaSysDeviceByCode(code, net);
         if (componentDevice == null) {
             //更新无线设备网关
-            if(mf.isWireless() && StringUtils.isNotEmpty(net)){
+            if (mf.isWireless() && StringUtils.isNotEmpty(net)) {
                 componentDevice = deviceService.selectZaSysDeviceByCode(code, null);
-                if(componentDevice != null && (componentDevice.getNet() == null || !componentDevice.getNet().equalsIgnoreCase(net))){
+                if (componentDevice != null && (componentDevice.getNet() == null || !componentDevice.getNet().equalsIgnoreCase(net))) {
                     componentDevice.setNet(net);
                     deviceService.updateZaSysDevice(componentDevice);
                     return componentDevice;
@@ -142,6 +135,7 @@ public class JbProtocolParser {
                     .typeCode(typeCode)
                     .pfCode(pfCode)
                     .wireless(mf.isWireless() ? "1" : "0")
+                    .remark(JSON.toJSONString(mf))
                     .build();
             componentDevice = DeviceUtil.syncDevice(syncDevice);
         }
@@ -149,10 +143,36 @@ public class JbProtocolParser {
         return componentDevice;
     }
 
+    private static String resolveDeviceType(Facility mf, String pfCode) {
+        String code = mf.getAddrStr();
+        Integer facilitiesTypeCode = mf.getFacilitiesTypeCode();
+        TypeMappingService typeMapping = SpringUtils.getBean(TypeMappingService.class);
+        Optional<ZaDeviceType> mfType = typeMapping.resolveDeviceType(pfCode, mf.getFacilitiesTypeCode() + "");
+        String typeCode = "currencyComponent";
+        if (mfType.isPresent()) {
+            typeCode = mfType.get().getCode();
+        }
+
+        // 未识别主机
+        if (facilitiesTypeCode == 0 && StrUtil.endWith(code, "机")) {
+            typeCode = DeviceType.FAC;
+        }
+        // 未识别部件
+        if (facilitiesTypeCode == 0 || StrUtil.equals(typeCode, "currencyDevice")) {
+            typeCode = DeviceType.UNDEFINED_COMPONENT;
+        }
+        // 未识别物联网设备
+        if (facilitiesTypeCode == 0 && StrUtil.isBlank(mf.getNet())) {
+            typeCode = DeviceType.UNDEFINED_NET_COMPONENT;
+        }
+
+        return typeCode;
+    }
+
     private static ZaSysDevice syncNet(Facility mf, String pfCode) {
         String net = mf.getNet();
         // TR_SERVER 此处一定包含网关字段
-        if (StringUtils.isEmpty(net)) {
+        if (StrUtil.isBlank(net)) {
             log.warn("放弃同步网关设备，网关编码为空!");
             return null;
         }
@@ -169,15 +189,17 @@ public class JbProtocolParser {
         else {
             typeCode = DeviceConstants.HRPWLG;
         }
+        String model = StrUtil.equals(mf.getAddrStr(), mf.getNet()) ? mf.getFacilitiesModel() : "";
         // 同步设备信息
         SyncDevice syncDevice = SyncDevice.builder()
                 .code(net)
                 .name(name)
                 .net(net)
-                .model(mf.getFacilitiesModel())
+                .model(model)
                 .typeCode(typeCode)
                 .pfCode(pfCode)
                 .wireless(typeCode.equals(DeviceConstants.HRPWLG) ? "1" : "0")
+                .remark(JSON.toJSONString(mf))
                 .build();
         return DeviceUtil.syncDevice(syncDevice);
     }
@@ -226,19 +248,9 @@ public class JbProtocolParser {
                     || StrUtil.isNotBlank(mf.getTemperature())
             ) {
 
-                TelemetryPayload.Telemetry battery = MessageBuilder.builderTelemetry(
-                        fetchMonitorType("battery"), mf.getVoltage(), "电池电量"
-                );
-                TelemetryPayload.Telemetry rssi = MessageBuilder.builderTelemetry(
-                        fetchMonitorType("rssi"), mf.getVoltage(), "信号强度"
-                );
-                TelemetryPayload.Telemetry temperature = MessageBuilder.builderTelemetry(
-                        fetchMonitorType("temperature"), mf.getVoltage(), "温度"
-                );
-
-                List<TelemetryPayload.Telemetry> telemetries = Arrays.asList(battery, rssi, temperature);
+                List<TelemetryPayload.Telemetry> telemetries = facilityMeters(mf);
                 if (CollUtil.isNotEmpty(telemetries)) {
-                    msgList.add(MessageBuilder.buildTelemetry(device, Arrays.asList(battery, rssi, temperature)));
+                    msgList.add(MessageBuilder.buildTelemetry(device, telemetries));
                 }
             }
         }
@@ -306,8 +318,8 @@ public class JbProtocolParser {
             //恢复无线设备的故障状态
             if (StrUtil.equals(device.getOnline(), "0")) {
                 log.info("无线设备{}空包数据已被同步为在线状态!", device.getCode());
-                SpringUtils.getBean(com.zhian.gateway.presence.DevicePresenceService.class)
-                        .explicitOnline(device, "空包恢复在线", true);
+                SpringUtils.getBean(DevicePresenceService.class)
+                        .explicitOnline(device, "空包恢复在线");
             }
         }
 
@@ -315,17 +327,10 @@ public class JbProtocolParser {
         if (StrUtil.isNotBlank(mf.getVoltage()) || StrUtil.isNotBlank(mf.getRssi())
                 || StrUtil.isNotBlank(mf.getTemperature()) || mf.getExtraInfo() != null) {
 
-            TelemetryPayload.Telemetry battery = MessageBuilder.builderTelemetry(
-                    fetchMonitorType("battery"), mf.getVoltage(), "电池电量"
-            );
-            TelemetryPayload.Telemetry rssi = MessageBuilder.builderTelemetry(
-                    fetchMonitorType("rssi"), mf.getVoltage(), "信号强度"
-            );
-            TelemetryPayload.Telemetry temperature = MessageBuilder.builderTelemetry(
-                    fetchMonitorType("temperature"), mf.getVoltage(), "温度"
-            );
-
-            message = MessageBuilder.buildTelemetry(device, Arrays.asList(battery, rssi, temperature));
+            List<TelemetryPayload.Telemetry> meters = facilityMeters(mf);
+            if (!meters.isEmpty()) {
+                message = MessageBuilder.buildTelemetry(device, meters);
+            }
 
             // TODO 忽略 V3A3 断路器的非标监测数据
         }
@@ -370,7 +375,7 @@ public class JbProtocolParser {
 
         // 电流
         TelemetryPayload.Telemetry current = MessageBuilder.builderTelemetry(
-                fetchMonitorType("voltage"), mf.getCurrentMain(), "断路器电流"
+                fetchMonitorType("current"), mf.getCurrentMain(), "断路器电流"
         );
         current.setChannel(2);
 
@@ -525,7 +530,7 @@ public class JbProtocolParser {
                 // 电压
                 BigDecimal value = electricVo.getAnalogValue();
                 TelemetryPayload.Telemetry voltage = MessageBuilder.builderTelemetry(
-                        fetchMonitorType("current"), value + "",
+                        fetchMonitorType("voltage"), value + "",
                         electricVo.getPhase() + "相电压 " + value + "V"
                 );
                 voltage.setChannel(i++);
@@ -534,6 +539,20 @@ public class JbProtocolParser {
         }
 
         return MessageBuilder.buildTelemetry(device, telemetries);
+    }
+
+    private static List<TelemetryPayload.Telemetry> facilityMeters(Facility mf) {
+        List<TelemetryPayload.Telemetry> telemetries = new ArrayList<>();
+        if (StrUtil.isNotBlank(mf.getVoltage())) {
+            telemetries.add(MessageBuilder.builderTelemetry(fetchMonitorType("battery"), mf.getVoltage(), "电池电量"));
+        }
+        if (StrUtil.isNotBlank(mf.getRssi())) {
+            telemetries.add(MessageBuilder.builderTelemetry(fetchMonitorType("rssi"), mf.getRssi(), "信号强度"));
+        }
+        if (StrUtil.isNotBlank(mf.getTemperature())) {
+            telemetries.add(MessageBuilder.builderTelemetry(fetchMonitorType("temperature"), mf.getTemperature(), "温度"));
+        }
+        return telemetries;
     }
 
     public static ZaMonitorType fetchMonitorType(String code) {

@@ -8,7 +8,7 @@ import com.zhian.gateway.common.utils.uuid.SnowflakeIdWorker;
 import com.zhian.gateway.sys.domain.ZaSysPlatform;
 import com.zhian.gateway.sys.mapper.ZaSysPlatformMapper;
 import com.zhian.gateway.sys.service.IZaSysPlatformService;
-import com.zhian.gateway.third.ThirdApplicationRunner;
+import com.zhian.gateway.core.plugin.ThirdApplicationRunner;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 

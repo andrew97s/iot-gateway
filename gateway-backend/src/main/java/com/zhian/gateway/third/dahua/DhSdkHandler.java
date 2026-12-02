@@ -1,14 +1,16 @@
 package com.zhian.gateway.third.dahua;
 
-import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONObject;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.utils.StringUtils;
+import com.zhian.gateway.consts.MessageConstants;
+import com.zhian.gateway.core.message.builder.MessageBuilder;
+import com.zhian.gateway.third.common.constants.AlarmType;
 import com.zhian.gateway.common.utils.file.FileUtils;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysPlatform;
 import com.zhian.gateway.third.common.BasePlatformHandler;
-import com.zhian.gateway.third.common.bo.ProcessInfo;
+import com.zhian.gateway.core.message.bo.ProcessInfo;
 import com.zhian.gateway.third.dahua.vo.DahuaAlarmVo;
 import com.zhian.gateway.third.dahua.vo.DahuaCameraVo;
 import com.zhian.gateway.third.vo.ControlVo;
@@ -81,13 +83,8 @@ public class DhSdkHandler extends BasePlatformHandler {
 
 
     @Override
-    public String getPlatform() {
+    public String getCode() {
         return PLATFORM_NAME;
-    }
-
-    @Override
-    public String getProtocol() {
-        return PROTOCOL_NAME;
     }
 
 
@@ -121,7 +118,7 @@ public class DhSdkHandler extends BasePlatformHandler {
      * @param msgObj
      */
     @Override
-    public void doProcessMsg(Object msgObj) {
+    public void doHandle(Object msgObj) {
         if (!isAlive()) {
             log.error("大华{}插件暂时停止", zaSysPlatform.getCode());
             return;
@@ -145,19 +142,14 @@ public class DhSdkHandler extends BasePlatformHandler {
                     zaSysDevice.setWireless("0");
                     zaSysDevice.setType("camera");
                     zaSysDevice.setModel(cameraVo.getModel());
-                    zaSysDevice.setPfCode(getPlatform());
+                    zaSysDevice.setPfCode(getCode());
                     zaSysDevice.setRemark(JSONObject.toJSONString(cameraVo));
                     deviceService.insertZaSysDevice(zaSysDevice);
                     log.info("添加新的大华摄像机{}-{}", code, cameraVo.getIp());
-                    MqMessage.Facility facility = MqMessage.createFacility(zaSysDevice);
-                    facility.setNet(null);//SDK接入暂时没有net字段
-                    MqMessage mqMessage = MqMessage.createDevice(
-                            zaSysDevice.getId(), PROTOCOL_NAME, facility, JSONObject.toJSONString(cameraVo)
-                    );
-                    msgList.add(mqMessage);
+                    report(MessageBuilder.buildDevice(zaSysDevice, MessageConstants.MSG_TYPE_DEVICE_ADD, "大华SDK注册"));
+                    markOnline(zaSysDevice, "大华SDK注册在线");
                 }
                 cameraVo.setDeviceId(zaSysDevice.getId());
-                processInfo = ProcessInfo.newBusiness(zaSysDevice, JSON.toJSONString(cameraVo) , msgList);
             }
         }
         else if (msgObj instanceof DahuaAlarmVo) {
@@ -168,16 +160,14 @@ public class DhSdkHandler extends BasePlatformHandler {
                 return;
             }
 
-            MqMessage.Facility facility = MqMessage.createFacility(zaSysDevice);
-            facility.setNet(null); //SDK接入暂时没有net字段
-            MqMessage message = MqMessage.createAlarm(
-                    zaSysDevice.getId(), 
-                    PROTOCOL_NAME, facility, 
-                    alarmVo.getAlarmType() + "", 
-                    JSONObject.toJSONString(alarmVo)
-            );
-            msgList.add(message);
-            processInfo = ProcessInfo.newAlarm(zaSysDevice, JSON.toJSONString(alarmVo) , msgList);
+            String alarmCode = alarmVo.getAlarmType() + "";
+            if (AlarmType.ONLINE.getCode().equals(alarmCode)) {
+                markOnline(zaSysDevice, "大华SDK上报在线");
+            } else if (AlarmType.OFFLINE.getCode().equals(alarmCode)) {
+                markOffline(zaSysDevice, "大华SDK上报离线");
+            } else {
+                reportAlarm(zaSysDevice, alarmCode, alarmVo.getComment(), alarmVo.getAlarmImage());
+            }
         } else {
             log.error("不支持的大华消息类型: {}", msgObj);
         }

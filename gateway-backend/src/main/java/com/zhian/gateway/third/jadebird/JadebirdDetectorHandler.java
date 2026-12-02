@@ -3,27 +3,24 @@ package com.zhian.gateway.third.jadebird;
 import cn.hutool.core.util.StrUtil;
 import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONObject;
+import com.zhian.gateway.common.constant.Constants;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.common.utils.spring.SpringUtils;
-import com.zhian.gateway.common.utils.uuid.SnowflakeIdWorker;
 import com.zhian.gateway.consts.AlarmConstants;
 import com.zhian.gateway.consts.DeviceTypeEnum;
 import com.zhian.gateway.consts.DictValue;
-import com.zhian.gateway.core.message.MsgProcessContext;
+import com.zhian.gateway.core.message.bo.MsgProcessContext;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
-import com.zhian.gateway.presence.DevicePresenceService;
+import com.zhian.gateway.core.presence.DevicePresenceService;
 import com.zhian.gateway.sys.domain.ZaAlarmType;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysPlatform;
 import com.zhian.gateway.sys.utils.MessageUtil;
 import com.zhian.gateway.third.common.BasePlatformHandler;
-import com.zhian.gateway.third.common.bo.DeviceSyncInfo;
-import com.zhian.gateway.third.common.bo.DeviceUpdReq;
-import com.zhian.gateway.third.common.bo.ProcessInfo;
-import com.zhian.gateway.third.common.bo.SyncDevice;
-import com.zhian.gateway.third.common.constants.MsgConstants;
-import com.zhian.gateway.third.common.util.DeviceUtil;
+import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
+import com.zhian.gateway.core.presence.bo.SyncDevice;
+import com.zhian.gateway.core.presence.util.DeviceUtil;
 import com.zhian.gateway.third.common.vo.DetectorAlarmInfo;
 import com.zhian.gateway.third.common.vo.DetectorInfo;
 import com.zhian.gateway.third.common.vo.DetectorListInfo;
@@ -45,8 +42,6 @@ public class JadebirdDetectorHandler extends BasePlatformHandler {
     public static final String PROTOCOL_NAME = "detector";
     public static final String CACHE_MAP = "detector";
     public static final Integer OFFLINE_HOURS = 1;
-    private static ZaSysPlatform zaSysPlatform;
-    private boolean running = false;
 
     @Override
     public DeviceSyncInfo  syncDeviceStatus()
@@ -61,20 +56,15 @@ public class JadebirdDetectorHandler extends BasePlatformHandler {
             //判断是否离线
             if (last == null || last + OFFLINE_HOURS * 3600 * 1000 < System.currentTimeMillis()) {
                 log.info("青瞳{}已离线，将推送离线告警，并将设备标识为离线状态", zaSysDevice.getCode());
-                SpringUtils.getBean(DevicePresenceService.class).heartbeatLost(zaSysDevice, "心跳超时");
+                devicePresenceService.heartbeatLost(zaSysDevice, "心跳超时");
             }
         }
         return DeviceSyncInfo.success(1);
     }
 
     @Override
-    public String getPlatform() {
+    public String getCode() {
         return PLATFORM_NAME;
-    }
-
-    @Override
-    public String getProtocol() {
-        return PROTOCOL_NAME;
     }
 
 
@@ -97,7 +87,7 @@ public class JadebirdDetectorHandler extends BasePlatformHandler {
      * @return
      */
     @Override
-    public void doProcessMsg(Object msgObj) {
+    public void doHandle(Object msgObj) {
         log.info("青瞳消息: {}", JSON.toJSONString(msgObj));
         DetectorMsg detectorMsg = (msgObj instanceof DetectorMsg) ?
                 ((DetectorMsg) msgObj) : JSONObject.parseObject(msgObj.toString(), DetectorMsg.class);
@@ -169,7 +159,7 @@ public class JadebirdDetectorHandler extends BasePlatformHandler {
                     .net(netDetector.getCode())
                     .model(detector.getModel())
                     .typeCode(DeviceTypeEnum.ICFD.getCode())
-                    .pfCode(zaSysPlatform.getCode())
+                    .pfCode(getCode())
                     .wireless("0")
                     .ip(detector.getIp())
                     .remark(JSONObject.toJSONString(attr))
@@ -213,7 +203,7 @@ public class JadebirdDetectorHandler extends BasePlatformHandler {
 
         String typeCode = alarmInfo.getAlarmType().toString();
         Optional<ZaAlarmType> type = typeMappingService.resolveAlarmType(
-                getPlatform(), typeCode + AlarmConstants.ALARM_SUFFIX_OFF
+                getCode(), typeCode + AlarmConstants.ALARM_SUFFIX_OFF
         );
         if (!type.isPresent()) {
             String errMsg = String.format("处理青瞳告警失败,告警类型%s未注册!" , typeCode);
@@ -256,7 +246,7 @@ public class JadebirdDetectorHandler extends BasePlatformHandler {
 
         String typeCode = alarmInfo.getAlarmType().toString();
         Optional<ZaAlarmType> type = typeMappingService.resolveAlarmType(
-                getPlatform(), typeCode + AlarmConstants.ALARM_SUFFIX_ON
+                getCode(), typeCode + AlarmConstants.ALARM_SUFFIX_ON
         );
         if (!type.isPresent()) {
             String errMsg = String.format("处理青瞳告警失败,告警类型%s未注册!" , typeCode);
@@ -314,14 +304,14 @@ public class JadebirdDetectorHandler extends BasePlatformHandler {
                     .code(detectorInfo.getDeviceId())
                     .name("青瞳" + ip)
                     .typeCode(DeviceTypeEnum.WGP.getCode())
-                    .pfCode(zaSysPlatform.getCode())
+                    .pfCode(getCode())
                     .wireless("0")
-                    .heartbeat(Boolean.TRUE)
+                    .heartbeat(Constants.YES)
                     .heartbeatTimeoutSec(OFFLINE_HOURS * 3600)
                     .ip(ip)
                     .remark(detectorMsg.getMsg())
                     .build();
-            zaSysDevice = DeviceUtil.syncDevice(syncDevice , this);
+            zaSysDevice = DeviceUtil.syncDevice(syncDevice);
         }
         MessageUtil.setDevice(zaSysDevice);
 

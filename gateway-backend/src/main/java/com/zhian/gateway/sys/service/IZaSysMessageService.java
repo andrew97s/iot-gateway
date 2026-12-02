@@ -1,10 +1,11 @@
 package com.zhian.gateway.sys.service;
 
 import com.baomidou.mybatisplus.extension.service.IService;
+import com.zhian.gateway.sys.service.impl.ZaUpstreamService;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysMessage;
 import com.zhian.gateway.sys.domain.ZaSysMessageLog;
-import com.zhian.gateway.third.common.bo.ProcessInfo;
+import com.zhian.gateway.core.message.bo.ProcessInfo;
 
 import java.util.List;
 
@@ -43,7 +44,7 @@ public interface IZaSysMessageService  extends IService<ZaSysMessage>
      * @return 更新后的推送状态 sent / failed；消息已不存在或没有结果时返回 null
      */
     String recordPushResults(Long messageId,
-                             List<com.zhian.gateway.third.gw.MessageSyncHandler.UpstreamPushResult> results,
+                             List<ZaUpstreamService.UpstreamPushResult> results,
                              boolean retry);
 
     /**
@@ -118,7 +119,7 @@ public interface IZaSysMessageService  extends IService<ZaSysMessage>
     List<ZaSysMessageLog> selectPushLogsByMessageId(Long messageId);
 
     /**
-     * 重试发送指定消息（重新调用 MessageSyncHandler 推送 content）
+     * 重试发送指定消息（重新调用 ZaUpstreamService 推送 content）
      *
      * @param id 消息主键
      * @return true=成功, false=失败

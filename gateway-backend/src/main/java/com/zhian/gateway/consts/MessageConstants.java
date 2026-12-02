@@ -3,8 +3,8 @@ package com.zhian.gateway.consts;
 /**
  * 统一消息类型
  * <p>
- * 五类业务对应关系：
- * 设备告警 = alarm；监测数据 = telemetry；设备信息 = device_add / device_upd / device_del；
+ * 设备告警 = alarm；监测数据 = telemetry；业务记录 = business；
+ * 设备信息 = device_add / device_upd / device_del；
  * 设备状态 = device_online / device_offline；设备反控 = control。
  */
 public interface MessageConstants {

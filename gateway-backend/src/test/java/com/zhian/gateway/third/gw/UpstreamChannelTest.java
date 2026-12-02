@@ -1,8 +1,9 @@
 package com.zhian.gateway.third.gw;
 
+import com.zhian.gateway.core.message.sync.MessageSyncService;
 import com.zhian.gateway.sys.domain.ZaSysPlatform;
 import com.zhian.gateway.sys.domain.ZaSysUpstream;
-import com.zhian.gateway.third.gw.sender.MessageSender;
+import com.zhian.gateway.core.message.sync.sender.MessageSender;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -62,9 +63,9 @@ class UpstreamChannelTest {
     @Test
     void eachEnvelopeIsSentSeparately() {
         FakeSender sender = new FakeSender();
-        MessageSyncHandler.UpstreamChannel channel = new MessageSyncHandler.UpstreamChannel(upstream(), sender);
+        MessageSyncService.UpstreamChannel channel = new MessageSyncService.UpstreamChannel(upstream(), sender);
 
-        MessageSyncHandler.UpstreamPushResult result = channel.push(Arrays.asList("{\"id\":\"1\"}", "{\"id\":\"2\"}"), false);
+        MessageSyncService.UpstreamPushResult result = channel.push(Arrays.asList("{\"id\":\"1\"}", "{\"id\":\"2\"}"), false);
 
         assertTrue(result.isSuccess());
         assertEquals("up-a", result.getUpstreamCode());
@@ -75,9 +76,9 @@ class UpstreamChannelTest {
     void failureIsReportedWithReason() {
         FakeSender sender = new FakeSender();
         sender.fail = true;
-        MessageSyncHandler.UpstreamChannel channel = new MessageSyncHandler.UpstreamChannel(upstream(), sender);
+        MessageSyncService.UpstreamChannel channel = new MessageSyncService.UpstreamChannel(upstream(), sender);
 
-        MessageSyncHandler.UpstreamPushResult result = channel.push(Collections.singletonList("{}"), false);
+        MessageSyncService.UpstreamPushResult result = channel.push(Collections.singletonList("{}"), false);
 
         assertFalse(result.isSuccess());
         assertEquals("connection refused", result.getError());
@@ -88,19 +89,19 @@ class UpstreamChannelTest {
     void breakerOpensAfterRepeatedFailuresAndStopsHittingTheUpstream() {
         FakeSender sender = new FakeSender();
         sender.fail = true;
-        MessageSyncHandler.UpstreamChannel channel = new MessageSyncHandler.UpstreamChannel(upstream(), sender);
+        MessageSyncService.UpstreamChannel channel = new MessageSyncService.UpstreamChannel(upstream(), sender);
 
-        for (int i = 0; i < MessageSyncHandler.BREAKER_THRESHOLD; i++) {
+        for (int i = 0; i < MessageSyncService.BREAKER_THRESHOLD; i++) {
             assertFalse(channel.push(Collections.singletonList("{}"), false).isSuccess());
         }
-        assertEquals(MessageSyncHandler.BREAKER_THRESHOLD, sender.attempts);
+        assertEquals(MessageSyncService.BREAKER_THRESHOLD, sender.attempts);
         assertTrue(channel.pausedUntil > System.currentTimeMillis());
 
         // 熔断期间：直接失败，不再真正请求上级
-        MessageSyncHandler.UpstreamPushResult paused = channel.push(Collections.singletonList("{}"), false);
+        MessageSyncService.UpstreamPushResult paused = channel.push(Collections.singletonList("{}"), false);
         assertFalse(paused.isSuccess());
         assertTrue(paused.getError().contains("暂停推送"), paused.getError());
-        assertEquals(MessageSyncHandler.BREAKER_THRESHOLD, sender.attempts);
+        assertEquals(MessageSyncService.BREAKER_THRESHOLD, sender.attempts);
 
         // 人工重推忽略熔断；一旦成功，通道恢复正常
         sender.fail = false;
@@ -113,10 +114,10 @@ class UpstreamChannelTest {
     @Test
     void closedChannelRejectsPushes() {
         FakeSender sender = new FakeSender();
-        MessageSyncHandler.UpstreamChannel channel = new MessageSyncHandler.UpstreamChannel(upstream(), sender);
+        MessageSyncService.UpstreamChannel channel = new MessageSyncService.UpstreamChannel(upstream(), sender);
         channel.close();
 
-        MessageSyncHandler.UpstreamPushResult result = channel.push(Collections.singletonList("{}"), false);
+        MessageSyncService.UpstreamPushResult result = channel.push(Collections.singletonList("{}"), false);
 
         assertFalse(result.isSuccess());
         assertEquals(0, sender.attempts);

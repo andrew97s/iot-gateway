@@ -1,24 +1,19 @@
 package com.zhian.gateway.third.video.lq;
 
 import cn.hutool.core.util.ArrayUtil;
-import cn.hutool.core.util.StrUtil;
 import com.alibaba.fastjson2.JSONArray;
 import com.alibaba.fastjson2.JSONObject;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.common.utils.sign.Md5Utils;
-import com.zhian.gateway.consts.MessageConstants;
-import com.zhian.gateway.core.message.MsgProcessContext;
-import com.zhian.gateway.core.message.builder.MessageBuilder;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysError;
 import com.zhian.gateway.sys.domain.ZaSysPlatform;
 import com.zhian.gateway.third.common.BasePlatformHandler;
-import com.zhian.gateway.third.common.bo.DeviceSyncInfo;
-import com.zhian.gateway.third.common.bo.ProcessInfo;
-import com.zhian.gateway.third.common.bo.SyncDevice;
+import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
+import com.zhian.gateway.core.presence.bo.SyncDevice;
 import com.zhian.gateway.third.common.constants.DeviceType;
-import com.zhian.gateway.third.common.util.DeviceUtil;
+import com.zhian.gateway.core.presence.util.DeviceUtil;
 import com.zhian.gateway.third.video.VideoHelper;
 import com.zhian.gateway.third.video.vo.LiveQingResult;
 import com.zhian.gateway.third.video.vo.ZaFacility;
@@ -44,7 +39,6 @@ import java.util.concurrent.TimeUnit;
 @Slf4j
 public class LiveQingHandler extends BasePlatformHandler {
     public static final String PLATFORM_NAME = "liveqing";
-    public static final String PROTOCOL_NAME = "lq";
     public static final String CACHE_MAP = "lq:";
     private static ZaSysPlatform zaSysPlatform;
 
@@ -68,6 +62,12 @@ public class LiveQingHandler extends BasePlatformHandler {
         log.info("将忽略{}视频网关推送过来的数据", LiveQingConst.MODEL_NAME);
         running = false;
         return true;
+    }
+
+    @Override
+    public DeviceSyncInfo syncDevice() {
+        cache.deleteObject(CACHE_MAP + "last");
+        return openSync("LiveQing设备同步", this::syncDeviceStatus);
     }
 
     @Override
@@ -100,31 +100,14 @@ public class LiveQingHandler extends BasePlatformHandler {
         int syncCount = 0;
         for (ZaFacility gateway : gatewayList) {
             log.info("开始同步视频网关{}的摄像机", gateway.getPosition());
-            ZaSysDevice netDevice = null;
             try {
-                netDevice = sync(gateway);
-
-                if (StringUtils.isEmpty(netDevice.getOnline()) || StrUtil.equals(netDevice.getOnline() , "0")) {
-                    netDevice.setOnline("1");
-                    deviceService.updateZaSysDevice(netDevice);
-                    MsgProcessContext.addMsg(
-                            MessageBuilder.buildDeviceState(netDevice , "1" , "同步发现在线")
-                    );
-                }
+                sync(gateway);
             } catch (Exception e) {
-                e.printStackTrace();
+                log.error("同步视频网关{}失败", gateway.getPosition(), e);
                 zaSysErrorService.log(
                         ZaSysError.TYPE_API_ERROR,
                         "视频网关对接失败", e.getMessage(), PLATFORM_NAME + ":" + gateway.getPropIp()
                 );
-                // 在线改离线
-                if (netDevice != null && StrUtil.equals(netDevice.getOnline(), "1")) {
-                    netDevice.setOnline("0");
-                    deviceService.updateZaSysDevice(netDevice);
-                    MsgProcessContext.addMsg(
-                            MessageBuilder.buildDeviceState(netDevice , "0" , "同步异常发现离线")
-                    );
-                }
             }
             syncCount++;
         }
@@ -162,7 +145,7 @@ public class LiveQingHandler extends BasePlatformHandler {
                 .ip(gateway.getPropIp())
                 .net(gateway.getFacilityCode())
                 .typeCode(DeviceType.VAG)
-                .pfCode(getPlatform())
+                .pfCode(getCode())
                 .wireless("1")
                 .remark(rs.toJSONString())
                 .build();
@@ -170,6 +153,7 @@ public class LiveQingHandler extends BasePlatformHandler {
 
         String token = getToken(netDevice);
         if (token == null) {
+            markOffline(netDevice, "视频网关登录失败");
             return netDevice;
         }
 
@@ -181,8 +165,9 @@ public class LiveQingHandler extends BasePlatformHandler {
         headers.set("token", token);
         String str = restTemplate.exchange(api, HttpMethod.GET, new HttpEntity(headers), String.class).getBody();
         LiveQingResult result = JSONObject.parseObject(str, LiveQingResult.class);
-        if (result == null || result.getLiveQing() == null) {
+        if (result == null || result.getLiveQing() == null || result.getLiveQing().getBody() == null) {
             log.error("获取视频网关摄像机列表{} 失败", gateway.getPosition());
+            markOnline(netDevice, "视频网关已登录");
             return netDevice;
         }
 
@@ -207,12 +192,13 @@ public class LiveQingHandler extends BasePlatformHandler {
                             .net(gateway.getFacilityCode())
                             .typeCode(DeviceType.CAMERA)
                             .channel(row.getString(LiveQingConst.FIELD_CHANNEL))
-                            .pfCode(getPlatform())
+                            .pfCode(getCode())
                             .wireless("1")
                             .remark(row.toJSONString())
                             .build()
             );
         }
+        markOnline(netDevice, "同步发现在线");
         return netDevice;
     }
 
@@ -244,13 +230,8 @@ public class LiveQingHandler extends BasePlatformHandler {
     }
 
     @Override
-    public String getPlatform() {
+    public String getCode() {
         return PLATFORM_NAME;
-    }
-
-    @Override
-    public String getProtocol() {
-        return PROTOCOL_NAME;
     }
 
 
@@ -319,7 +300,7 @@ public class LiveQingHandler extends BasePlatformHandler {
      * @return
      */
     @Override
-    public void doProcessMsg(Object msgObj) {
+    public void doHandle(Object msgObj) {
         if (!isAlive()) {
             log.error("视频网关{}插件暂时停止", zaSysPlatform.getCode());
         } else {

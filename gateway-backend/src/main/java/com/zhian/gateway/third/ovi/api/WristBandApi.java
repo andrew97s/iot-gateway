@@ -35,7 +35,7 @@ public class WristBandApi {
         if (ovidData != null) {
             // 异步处理数据
             CompletableFuture
-                    .runAsync(() -> handler.processMsg(request))
+                    .runAsync(() -> handler.handle(request))
                     .whenComplete((res, exp) -> {
                         if (exp != null) {
                             log.error("异步处理欧孚数据发生异常", exp);

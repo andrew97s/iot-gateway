@@ -4,11 +4,12 @@ import com.alibaba.fastjson2.JSONObject;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.common.utils.http.HttpUtils;
+import com.zhian.gateway.core.message.sync.MessageDeliveryService;
 import com.zhian.gateway.sys.domain.ZaSysError;
 import com.zhian.gateway.sys.domain.ZaSysPlatform;
-import com.zhian.gateway.third.PluginHealthResult;
-import com.zhian.gateway.third.ThirdApplicationRunner;
-import com.zhian.gateway.third.ThirdHandler;
+import com.zhian.gateway.core.plugin.PluginHealthResult;
+import com.zhian.gateway.core.plugin.ThirdApplicationRunner;
+import com.zhian.gateway.core.plugin.ThirdHandler;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.third.vo.ControlVo;
 import com.zhian.gateway.third.vo.MqMessage;
@@ -31,7 +32,6 @@ import java.util.Map;
 @DependsOn(value ="gatewayHandler")
 public class ZhianHandler extends BasePlatformHandler implements MqttCallback {
     public static final String PLATFORM_NAME = "zhian";
-    public static final String PROTOCOL_NAME = "za";
 
     private static ZaSysPlatform zaSysPlatform;
 
@@ -120,13 +120,8 @@ public class ZhianHandler extends BasePlatformHandler implements MqttCallback {
     }
 
     @Override
-    public String getPlatform() {
+    public String getCode() {
         return PLATFORM_NAME;
-    }
-
-    @Override
-    public String getProtocol() {
-        return PROTOCOL_NAME;
     }
 
 
@@ -164,13 +159,21 @@ public class ZhianHandler extends BasePlatformHandler implements MqttCallback {
      * @return
      */
     @Override
-    public void processMsg(Object msgObj) {
+    public void handle(Object msgObj) {
         if (!running) {
             log.error("智安网关插件暂时停止");
             return;
         }
 
-        MqMessage mqMessage = JSONObject.parseObject(msgObj.toString(), MqMessage.class);
+        String text = msgObj.toString();
+        JSONObject obj = JSONObject.parseObject(text);
+        if (obj != null && obj.containsKey("type") && obj.containsKey("payload") && obj.containsKey("gatewayCode")) {
+            com.zhian.gateway.common.utils.spring.SpringUtils
+                    .getBean(MessageDeliveryService.class)
+                    .forwardRaw(text);
+            return;
+        }
+        MqMessage mqMessage = obj == null ? null : obj.toJavaObject(MqMessage.class);
         if(mqMessage == null || StringUtils.isEmpty(mqMessage.getProtocol())){
             log.error("不支持的消息体： {}", msgObj);
             return;
@@ -179,7 +182,7 @@ public class ZhianHandler extends BasePlatformHandler implements MqttCallback {
         if(handler == null){
             log.error("未对接的平台信息： {}", mqMessage.getProtocol());
         }else{
-            handler.processMsg(mqMessage.getMsgData());
+            handler.handle(mqMessage.getMsgData());
         }
     }
 
@@ -199,7 +202,7 @@ public class ZhianHandler extends BasePlatformHandler implements MqttCallback {
         String msg = new String(message.getPayload());
         log.info("收到{} 消息： {}", zaSysPlatform.getName(), msg);
         try {
-            processMsg(msg);
+            handle(msg);
         }catch (Exception e){
             e.printStackTrace();
             log.error("消息处理失败：{}", e);

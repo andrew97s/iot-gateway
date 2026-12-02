@@ -55,7 +55,7 @@ logging:
   file:
     path: logs
   level:
-    com.zhian: debug
+    com.zhian: info
     org.springframework: warn
 
 # 用户配置

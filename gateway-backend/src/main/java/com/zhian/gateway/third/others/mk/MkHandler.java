@@ -9,22 +9,21 @@ import com.zhian.gateway.common.constant.Constants;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.utils.spring.SpringUtils;
 import com.zhian.gateway.consts.DictValue;
-import com.zhian.gateway.core.message.AlarmPayload;
-import com.zhian.gateway.core.message.Message;
-import com.zhian.gateway.core.message.MsgProcessContext;
-import com.zhian.gateway.core.message.TelemetryPayload;
+import com.zhian.gateway.core.message.bo.AlarmPayload;
+import com.zhian.gateway.core.message.bo.Message;
+import com.zhian.gateway.core.message.bo.MsgProcessContext;
+import com.zhian.gateway.core.message.bo.TelemetryPayload;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
 import com.zhian.gateway.sys.domain.ZaAlarmType;
 import com.zhian.gateway.sys.domain.ZaMonitorType;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.presence.DevicePresenceService;
+import com.zhian.gateway.core.presence.DevicePresenceService;
 import com.zhian.gateway.sys.domain.ZaSysPlatform;
 import com.zhian.gateway.sys.utils.MessageUtil;
 import com.zhian.gateway.third.common.BasePlatformHandler;
-import com.zhian.gateway.third.common.bo.DeviceSyncInfo;
-import com.zhian.gateway.third.common.bo.ProcessInfo;
-import com.zhian.gateway.third.common.bo.SyncDevice;
-import com.zhian.gateway.third.common.util.DeviceUtil;
+import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
+import com.zhian.gateway.core.presence.bo.SyncDevice;
+import com.zhian.gateway.core.presence.util.DeviceUtil;
 import com.zhian.gateway.third.others.mk.protocol.MkJBProtocol;
 import com.zhian.gateway.third.others.mk.vo.MkV3Msg;
 import com.zhian.gateway.third.others.mk.constants.MkV3Type;
@@ -100,12 +99,7 @@ public class MkHandler extends BasePlatformHandler<Object> {
     }
 
     @Override
-    public String getPlatform() {
-        return CODE;
-    }
-
-    @Override
-    public String getProtocol() {
+    public String getCode() {
         return CODE;
     }
 
@@ -131,7 +125,7 @@ public class MkHandler extends BasePlatformHandler<Object> {
     }
 
     @Override
-    public void doProcessMsg(Object msg) {
+    public void doHandle(Object msg) {
         if (msg instanceof MkV3Msg) {
             processV3Msg((MkV3Msg) msg);
         }
@@ -213,9 +207,9 @@ public class MkHandler extends BasePlatformHandler<Object> {
             List<TelemetryPayload.Telemetry> telemetries, String alias, String value, String desc,
             int channel, String thresholdLow, String thresholdHigh, String unit
     ) {
-        Optional<ZaMonitorType> type = typeMappingService.resolveMonitorType(getPlatform(), alias);
+        Optional<ZaMonitorType> type = typeMappingService.resolveMonitorType(getCode(), alias);
         if (!type.isPresent() && StrUtil.isNotBlank(unit)) {
-            type = typeMappingService.resolveMonitorType(getPlatform(), unit);
+            type = typeMappingService.resolveMonitorType(getCode(), unit);
         }
         if (!type.isPresent()) {
             log.debug("铭控监测类型未注册, alias={}, unit={}", alias, unit);
@@ -320,7 +314,7 @@ public class MkHandler extends BasePlatformHandler<Object> {
         if (device == null) {
             return;
         }
-        Optional<ZaAlarmType> type = typeMappingService.resolveAlarmType(getPlatform(), alarmCode);
+        Optional<ZaAlarmType> type = typeMappingService.resolveAlarmType(getCode(), alarmCode);
         if (!type.isPresent()) {
             log.error("铭控告警类型{}未注册!", alarmCode);
             return;
@@ -349,7 +343,7 @@ public class MkHandler extends BasePlatformHandler<Object> {
                         .model(model)
                         .wireless(Constants.YES)
                         .online(DictValue.DEVICE_ONLINE)
-                        .heartbeat(Boolean.TRUE)
+                        .heartbeat(Constants.YES)
                         .heartbeatTimeoutSec(heartbeatTimeoutSec())
                         .name(typeName + "-" + msg.getDeviceCode())
                         .remark(typeName)
@@ -523,7 +517,7 @@ public class MkHandler extends BasePlatformHandler<Object> {
         // 同一设备 2小时内不允许出现重复的告警
         if (lastAlarmTime < DateUtil.offsetHour(new Date(), -2).getTime()) {
             alarmTimeMap.put(alarmKey, new Date().getTime());
-            Optional<ZaAlarmType> type = typeMappingService.resolveAlarmType(getPlatform(), alarmCode);
+            Optional<ZaAlarmType> type = typeMappingService.resolveAlarmType(getCode(), alarmCode);
             if (type.isPresent()) {
                 MsgProcessContext.addMsg(
                         MessageBuilder.buildAlarm(device, type.get(), type.get().getName(), "")
@@ -551,7 +545,7 @@ public class MkHandler extends BasePlatformHandler<Object> {
                         .model(model)
                         .wireless(Constants.YES)
                         .online(DictValue.DEVICE_ONLINE)
-                        .heartbeat(Boolean.TRUE)
+                        .heartbeat(Constants.YES)
                         .heartbeatTimeoutSec(heartbeatTimeoutSec())
                         .name(kindName + "-" + msg.getCode())
                         .remark(remark)
@@ -609,7 +603,7 @@ public class MkHandler extends BasePlatformHandler<Object> {
      */
     private int checkOfflineDevices() {
         ZaSysDevice query = new ZaSysDevice();
-        query.setPfCode(getPlatform());
+        query.setPfCode(getCode());
         query.setOnline(DictValue.DEVICE_ONLINE);
         List<ZaSysDevice> deviceList = deviceService.selectZaSysDeviceList(query);
         if (deviceList == null || deviceList.isEmpty()) {
@@ -628,11 +622,8 @@ public class MkHandler extends BasePlatformHandler<Object> {
             }
             if (DateUtil.between(now, new Date(lastHeartTime), DateUnit.HOUR) > heartTimeout) {
                 log.info("铭控设备({})超过{}小时无通讯, 标记为离线", device.getCode() ,heartTimeout);
-                boolean changed = SpringUtils.getBean(DevicePresenceService.class)
-                        .heartbeatLost(device, "超过" + heartTimeout + "小时无通讯");
-                if (changed) {
-                    offlineCount++;
-                }
+                devicePresenceService.heartbeatLost(device, "超过" + heartTimeout + "小时无通讯");
+                offlineCount++;
             }
         }
         return offlineCount;

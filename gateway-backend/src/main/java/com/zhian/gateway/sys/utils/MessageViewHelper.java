@@ -6,7 +6,7 @@ import com.alibaba.fastjson2.JSONArray;
 import com.alibaba.fastjson2.JSONObject;
 import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.consts.MessageConstants;
-import com.zhian.gateway.core.message.ControlPayload;
+import com.zhian.gateway.core.message.bo.ControlPayload;
 import com.zhian.gateway.sys.domain.ZaSysMessage;
 import com.zhian.gateway.sys.domain.ZaSysMessageLog;
 
@@ -171,7 +171,19 @@ public final class MessageViewHelper {
             }
             return text;
         }
-        if (type.contains(MessageConstants.MSG_TYPE_TELEMETRY) || "monitor".equals(type) || "business".equals(type)) {
+        if (MessageConstants.MSG_TYPE_BUSINESS.equals(type)) {
+            String name = firstNonEmpty(payload.getString("name"), payload.getString("code"), "业务记录");
+            JSONObject data = payload.getJSONObject("data");
+            if (data != null) {
+                String who = firstNonEmpty(data.getString("personName"), data.getString("plate"),
+                        data.getString("callerName"), data.getString("callingDeviceName"));
+                if (StringUtils.isNotEmpty(who)) {
+                    name = name + " · " + who;
+                }
+            }
+            return name;
+        }
+        if (type.contains(MessageConstants.MSG_TYPE_TELEMETRY) || "monitor".equals(type)) {
             String telemetry = telemetrySummary(payload);
             return StringUtils.isNotEmpty(telemetry) ? telemetry : "监测数据";
         }
@@ -273,7 +285,10 @@ public final class MessageViewHelper {
         if (type.contains(MessageConstants.MSG_TYPE_ALARM)) {
             return "告警事件";
         }
-        if (type.contains(MessageConstants.MSG_TYPE_TELEMETRY) || "business".equalsIgnoreCase(type) || "monitor".equalsIgnoreCase(type)) {
+        if (MessageConstants.MSG_TYPE_BUSINESS.equalsIgnoreCase(type)) {
+            return "业务记录";
+        }
+        if (type.contains(MessageConstants.MSG_TYPE_TELEMETRY) || "monitor".equalsIgnoreCase(type)) {
             return "监测数据";
         }
         if (type.startsWith("device")) {

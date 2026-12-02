@@ -161,7 +161,7 @@ public class JinzhiWebSocket extends AbstractWebSocket {
             // 视频网关经常会出现 极短事件内连续上报两条设备状态（一条离线、一条在线）-会导致设备状态同步异常的问题
             // 同 session 串行异步处理，保证先离线后在线等消息按到达顺序生效
             JinZhiHandler handler = SpringUtils.getBean(JinZhiHandler.class);
-            submitOrdered(session.getId(), () -> handler.processMsg(new JzMessage(session, message)));
+            submitOrdered(session.getId(), () -> handler.handle(new JzMessage(session, message)));
         } catch (Exception e) {
             log.error("处理视频网关消息时异常： {}", e.getMessage());
         }

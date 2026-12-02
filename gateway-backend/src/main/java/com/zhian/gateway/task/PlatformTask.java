@@ -5,8 +5,8 @@ import com.zhian.gateway.common.core.cache.Cache;
 import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.sys.domain.ZaSysError;
 import com.zhian.gateway.sys.service.IZaSysErrorService;
-import com.zhian.gateway.third.ThirdApplicationRunner;
-import com.zhian.gateway.third.ThirdHandler;
+import com.zhian.gateway.core.plugin.ThirdApplicationRunner;
+import com.zhian.gateway.core.plugin.ThirdHandler;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -39,7 +39,7 @@ public class PlatformTask {
             try {
                 ThirdHandler handler = ThirdApplicationRunner.getHandler(e.getTitle());
                 if (handler != null) {
-                    handler.processMsg(e.getContent());
+                    handler.handle(e.getContent());
                 }
                 zaSysErrorService.deleteZaSysErrorById(e.getId());
                 if(times != null){

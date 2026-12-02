@@ -1,20 +1,16 @@
 package com.zhian.gateway.third.others.cr;
 
-import cn.hutool.core.net.NetUtil;
 import cn.hutool.core.util.StrUtil;
-import com.alibaba.fastjson2.JSONObject;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.consts.DeviceTypeEnum;
-import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysPlatform;
-import com.zhian.gateway.third.PluginHealthResult;
+import com.zhian.gateway.core.plugin.PluginHealthResult;
 import com.zhian.gateway.third.common.BasePlatformHandler;
-import com.zhian.gateway.third.common.bo.SyncDevice;
-import com.zhian.gateway.third.common.util.DeviceUtil;
+import com.zhian.gateway.core.presence.bo.SyncDevice;
+import com.zhian.gateway.core.presence.util.DeviceUtil;
 import com.zhian.gateway.third.utils.SerialPortUtil;
 import com.zhian.gateway.third.video.roc_v2.FmConnector;
 import com.zhian.gateway.third.vo.ControlVo;
-import com.zhian.gateway.third.vo.MqMessage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -57,13 +53,8 @@ public class CrHandler extends BasePlatformHandler<Object> {
     }
 
     @Override
-    public String getPlatform() {
+    public String getCode() {
         return "cr_v1";
-    }
-
-    @Override
-    public String getProtocol() {
-        return "cr";
     }
 
     @Override
@@ -95,7 +86,7 @@ public class CrHandler extends BasePlatformHandler<Object> {
                 .name("读卡器模块(" + sn + ")")
                 .model("cr_v1")
                 .typeCode(DeviceTypeEnum.WCB.getCode())
-                .pfCode(getPlatform())
+                .pfCode(getCode())
                 .wireless("0")
                 .remark("自动注册").build();
         DeviceUtil.syncDevice(syncDevice);

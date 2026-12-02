@@ -1,8 +1,7 @@
 package com.zhian.gateway.sys.utils;
 
-import com.zhian.gateway.core.message.Message;
+import com.zhian.gateway.core.message.bo.Message;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import lombok.Data;
 
 import java.util.List;
 

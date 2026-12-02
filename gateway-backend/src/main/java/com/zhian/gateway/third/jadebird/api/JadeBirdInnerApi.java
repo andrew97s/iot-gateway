@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @Api(tags = "对接青鸟轻量化网关")
 @RestController
-@RequestMapping("jbInner")
+@RequestMapping("api/jbInner")
 @Slf4j
 public class JadeBirdInnerApi
 {
@@ -56,10 +56,10 @@ public class JadeBirdInnerApi
         int log = 0;
         MonitorMsg monitorMsg = JSONObject.parseObject(msg, MonitorMsg.class);
         try{
-            jadebirdInnerHandler.processMsg(msg);
+            jadebirdInnerHandler.handle(msg);
         }catch (Exception e) {
             e.printStackTrace();
-            log = zaSysErrorService.log(ZaSysError.TYPE_MQ, jadebirdInnerHandler.getPlatform(), "消息处理失败: " + e.getMessage(), msg);
+            log = zaSysErrorService.log(ZaSysError.TYPE_MQ, jadebirdInnerHandler.getCode(), "消息处理失败: " + e.getMessage(), msg);
             results = "N";
         }
         ZaSysDevice device = MessageUtil.getDevice();
@@ -68,7 +68,7 @@ public class JadeBirdInnerApi
             zaSysMessageService.log(MessageUtil.getDevice(), monitorMsg.getEvent(), msg, results);
             MessageUtil.clear();
         }else if(!monitorMsg.getEvent().equalsIgnoreCase(MonitorMsg.Event.HEARTBEAT.name()) && log == 0){
-            zaSysErrorService.log(ZaSysError.TYPE_MQ, jadebirdInnerHandler.getPlatform(), "消息被忽略", msg);
+            zaSysErrorService.log(ZaSysError.TYPE_MQ, jadebirdInnerHandler.getCode(), "消息被忽略", msg);
         }
         return R.success();
     }

@@ -56,10 +56,10 @@ public class JadeBirdCloudApi
         int log = 0;
         MonitorMsg monitorMsg = JSONObject.parseObject(msg, MonitorMsg.class);
         try{
-            jadebirdCloudHandler.processMsg(monitorMsg);
+            jadebirdCloudHandler.handle(monitorMsg);
         }catch (Exception e) {
             e.printStackTrace();
-            log = zaSysErrorService.log(ZaSysError.TYPE_MQ, jadebirdCloudHandler.getPlatform(), "消息处理失败: " + e.getMessage(), msg);
+            log = zaSysErrorService.log(ZaSysError.TYPE_MQ, jadebirdCloudHandler.getCode(), "消息处理失败: " + e.getMessage(), msg);
             results = "N";
         }
         ZaSysDevice device = MessageUtil.getDevice();
@@ -69,7 +69,7 @@ public class JadeBirdCloudApi
             zaSysMessageService.log(MessageUtil.getDevice(), monitorMsg.getEvent(), msg, results);
             MessageUtil.clear();
         }else if(!monitorMsg.getEvent().equalsIgnoreCase(MonitorMsg.Event.HEARTBEAT.name()) && log == 0){
-            zaSysErrorService.log(ZaSysError.TYPE_MQ, jadebirdCloudHandler.getPlatform(), "消息被忽略", msg);
+            zaSysErrorService.log(ZaSysError.TYPE_MQ, jadebirdCloudHandler.getCode(), "消息被忽略", msg);
         }
         return R.success();
     }

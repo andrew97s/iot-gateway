@@ -2,8 +2,8 @@ package com.zhian.gateway.sys.controller;
 
 import com.zhian.gateway.common.core.controller.BaseController;
 import com.zhian.gateway.common.core.domain.R;
-import com.zhian.gateway.plugin.PluginInstanceView;
-import com.zhian.gateway.plugin.PluginManager;
+import com.zhian.gateway.core.plugin.PluginInstanceView;
+import com.zhian.gateway.core.plugin.PluginManager;
 import com.zhian.gateway.sys.domain.ZaSysMessage;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
 import com.zhian.gateway.sys.service.IZaSysMessageService;

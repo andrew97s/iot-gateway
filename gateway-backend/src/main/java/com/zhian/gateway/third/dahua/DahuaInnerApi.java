@@ -94,7 +94,7 @@ public class DahuaInnerApi {
             dahuaAlarmVo.setCode(zaSysDevice.getCode());
             dahuaAlarmVo.setIp(zaSysDevice.getIp());
 
-            dhSdkHandler.processMsg(dahuaAlarmVo);
+            dhSdkHandler.handle(dahuaAlarmVo);
         });
 
         return R.error(0, "告警成功");
@@ -141,7 +141,7 @@ public class DahuaInnerApi {
         log.info("----接收到[大华ICC平台的]告警消息 : {}", msgStr);
 
         IccAlarmMsg alarmMsg = JSONObject.parseObject(msgStr, IccAlarmMsg.class);
-        DisruptorUtil.push(() -> dhIccHandler.processMsg(alarmMsg));
+        DisruptorUtil.push(() -> dhIccHandler.handle(alarmMsg));
 
         return R.error(0, "已接收到消息");
     }

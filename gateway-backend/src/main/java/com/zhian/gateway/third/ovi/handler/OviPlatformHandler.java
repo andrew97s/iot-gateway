@@ -1,19 +1,15 @@
 package com.zhian.gateway.third.ovi.handler;
 
 import cn.hutool.core.util.StrUtil;
-import com.alibaba.fastjson2.JSON;
 import com.zhian.gateway.common.constant.Constants;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.consts.DeviceTypeEnum;
-import com.zhian.gateway.consts.DictValue;
+import com.zhian.gateway.core.message.bo.TelemetryPayload;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysPlatform;
 import com.zhian.gateway.third.common.BasePlatformHandler;
-import com.zhian.gateway.third.common.bo.DeviceUpdReq;
-import com.zhian.gateway.third.common.bo.ProcessInfo;
-import com.zhian.gateway.third.common.bo.SyncDevice;
-import com.zhian.gateway.third.common.constants.MsgConstants;
-import com.zhian.gateway.third.common.util.DeviceUtil;
+import com.zhian.gateway.core.presence.bo.SyncDevice;
+import com.zhian.gateway.core.presence.util.DeviceUtil;
 import com.zhian.gateway.third.ovi.vo.OviData;
 import com.zhian.gateway.third.vo.ControlVo;
 import com.zhian.gateway.third.vo.MqMessage;
@@ -75,12 +71,7 @@ public class OviPlatformHandler extends BasePlatformHandler<Map<String,String>> 
     }
 
     @Override
-    public String getPlatform() {
-        return "ovi";
-    }
-
-    @Override
-    public String getProtocol() {
+    public String getCode() {
         return "ovi";
     }
 
@@ -90,7 +81,7 @@ public class OviPlatformHandler extends BasePlatformHandler<Map<String,String>> 
     }
 
     @Override
-    public void doProcessMsg(Map<String,String> request) {
+    public void doHandle(Map<String,String> request) {
         // 解析request
         OviData oviData = OviData.newInstance(request);
         // 同步&查询对应设备数据
@@ -101,42 +92,23 @@ public class OviPlatformHandler extends BasePlatformHandler<Map<String,String>> 
                 .typeCode(DeviceTypeEnum.BRACELET.getCode())
                 // 此出设备型号固定写死
                 .model("B2315G_QingNiaoZhiAn")
-                .pfCode(getPlatform())
+                .pfCode(getCode())
                 .wireless(Constants.YES).build();
-        ZaSysDevice device = DeviceUtil.syncDevice(syncDevice , this);
-        List<MqMessage> msgList = new ArrayList<>();
+        ZaSysDevice device = DeviceUtil.syncDevice(syncDevice );
+        markOnline(device, "收到手环数据");
 
-        //推送在线状态
-        cache.setCacheMapValue(CACHE_MAP, "heart_"+device.getId(), System.currentTimeMillis());
-        if(device.getOnline() == null || device.getOnline().equalsIgnoreCase(DictValue.DEVICE_OFFLINE)) {
-            device.setOnline(DictValue.DEVICE_ONLINE);
-            deviceService.updateZaSysDevice(device);
-            msgList.add(DeviceUtil.genMessage(DeviceUpdReq.newOnlineReq(device , null)));
-        }
-
-
-        //4代表是计步数据,6是心率数据,11是翻转数据,12代表是温度,14代表是双温度，10代表是血糖，8代表是血压，31代表是血氧，type=58代表睡眠数据，30代表是电池电量数据，16代表是GPS数据
+        // 4计步 6心率 11翻转 12温度 14双温度 10血糖 8血压 31血氧 58睡眠 30电量 16定位 5计步
         String type = request.get("type");
-        Set<String> businessSet = Stream.of("4", "6", "11", "12", "14", "10", "8", "31", "58", "30", "16", "5").collect(Collectors.toSet());
-        MqMessage mqMessage;
-        // 构造巡检业务消息
-        String msgType = MsgConstants.MSG_TYPE_ALARM;
-        if(businessSet.contains(type)) {
-            mqMessage = MqMessage.createBusiness(
-                    device.getId(),
-                    "ovi",
-                    extractFacility(device, request),
-                    JSON.toJSONString(request)
-            );
-            msgList.add(mqMessage);
-            msgType = MsgConstants.MSG_TYPE_BUSINESS;
-        }else{
-            // 构造告警消息
-            mqMessage = MqMessage.createAlarm(device.getId(), getProtocol(), extractFacility(device, request), type, JSON.toJSONString(request));
-            msgList.add(mqMessage);
+        Set<String> measureTypes = Stream.of("4", "6", "11", "12", "14", "10", "8", "31", "58", "30", "16", "5").collect(Collectors.toSet());
+        if (measureTypes.contains(type)) {
+            List<TelemetryPayload.Telemetry> items = new ArrayList<>();
+            items.add(telemetryItem("battery", "电量", request.get("battery"), "%"));
+            items.add(telemetryItem("rssi", "信号", request.get("signal"), null));
+            items.add(telemetryItem(type, "监测" + type, request.get("value"), null));
+            reportTelemetry(device, items);
+        } else if (StrUtil.isNotBlank(type)) {
+            reportAlarm(device, type, "手环告警 " + type, null);
         }
-
-        ProcessInfo.newInstance(device, JSON.toJSONString(request) , msgType , msgList);
     }
 
     private MqMessage.Facility extractFacility(ZaSysDevice device , Map<String,String> request) {
@@ -148,7 +120,7 @@ public class OviPlatformHandler extends BasePlatformHandler<Map<String,String>> 
         facility.setWireless(true);
         // 此处收到消息及代表手环设备为正常在线状态
         facility.setOnLine(true);
-        facility.setPfCode(getPlatform());
+        facility.setPfCode(getCode());
         facility.setModel(device.getModel());
         facility.setType(device.getType());
         // 设备基础监测数据

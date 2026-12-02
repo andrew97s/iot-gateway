@@ -6,20 +6,20 @@ import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.common.utils.ip.IpUtils;
 import com.zhian.gateway.consts.MessageConstants;
-import com.zhian.gateway.core.message.MsgProcessContext;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysPlatform;
 import com.zhian.gateway.third.common.BasePlatformHandler;
-import com.zhian.gateway.third.common.constants.AlarmType;
 import com.zhian.gateway.third.common.vo.CarIoMsg;
 import com.zhian.gateway.third.common.vo.DoorIoMsg;
 import com.zhian.gateway.third.common.vo.ViCallRecord;
 import com.zhian.gateway.third.dahua.service.DahuaIccService;
-import com.zhian.gateway.third.dahua.vo.DahuaAlarmVo;
+import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
 import com.zhian.gateway.third.dahua.vo.IccAlarmMsg;
 import com.zhian.gateway.third.vo.ControlVo;
-import com.zhian.gateway.third.vo.MqMessage;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -41,7 +41,6 @@ import java.util.Date;
 @Slf4j
 public class DhIccHandler extends BasePlatformHandler {
     public static final String PLATFORM_NAME = "dhIcc";
-    public static final String PROTOCOL_NAME = "dh";
     OauthConfigUserPwdInfo oauthConfig = null;
 
     @Autowired
@@ -65,9 +64,6 @@ public class DhIccHandler extends BasePlatformHandler {
 
             //订阅告警事件
             subscribe();
-
-            //同步一次设备
-            iccService.syncDevice(this);
             running = true;
         }
         return running;
@@ -119,20 +115,12 @@ public class DhIccHandler extends BasePlatformHandler {
         if(platform == null){
             return false;
         }
-        //判断设备是否在线
-        iccService.refreshToken();
-        iccService.syncDevice(this);
         return running;
     }
 
     @Override
-    public String getPlatform() {
+    public String getCode() {
         return PLATFORM_NAME;
-    }
-
-    @Override
-    public String getProtocol() {
-        return PROTOCOL_NAME;
     }
 
 
@@ -142,7 +130,16 @@ public class DhIccHandler extends BasePlatformHandler {
      * @return AjaxResult
      */
     @Override
-    public R control(ControlVo controlVo){
+    public DeviceSyncInfo syncDevice() {
+        if (!isAlive()) {
+            return DeviceSyncInfo.fail("插件未运行");
+        }
+        iccService.refreshToken();
+        return openSync("ICC设备同步", () -> DeviceSyncInfo.success(iccService.syncDevices(this)));
+    }
+
+    @Override
+    public R doControl(ControlVo controlVo){
         ZaSysDevice camera = controlVo.getDevice();
         if(camera == null){
             return R.error("设备信息不存在");
@@ -164,7 +161,7 @@ public class DhIccHandler extends BasePlatformHandler {
             }
         }else if (ControlVo.CMD_PTZ.equalsIgnoreCase(controlVo.getCommand())) {
             //云台控制
-            iccService.ptz(camera, controlVo.getValue());
+            iccService.ptz(camera, controlVo.getValue(), platform);
             return R.success();
         }
         return R.error("暂不支持的控制");
@@ -175,16 +172,11 @@ public class DhIccHandler extends BasePlatformHandler {
      * @param msgObj
      */
     @Override
-    public void processMsg(Object msgObj){
-        if(platform == null || running == false){
-            log.error("大华{}插件暂时停止,不处理消息", platform.getCode());
-            return;
-        }
-
+    public void doHandle(Object msgObj){
         IccAlarmMsg alarmMsg = (msgObj instanceof IccAlarmMsg) ?
                 (IccAlarmMsg) msgObj : JSONObject.parseObject(msgObj.toString(), IccAlarmMsg.class);
         if(alarmMsg.getCategory() == null) {
-            log.error("暂不支持的消息:", msgObj);
+            log.error("暂不支持的消息: {}", msgObj);
         }else if(alarmMsg.getCategory().equalsIgnoreCase("business")){
             processBusiness(alarmMsg);
         }
@@ -192,11 +184,10 @@ public class DhIccHandler extends BasePlatformHandler {
             processAlarm(alarmMsg);
         }
         else if(alarmMsg.getCategory().equalsIgnoreCase("state")){
-            log.warn("state info: {}", msgObj);
+            log.warn("忽略未建模的状态报文: {}", msgObj);
         }else{
-            log.error("暂不支持的消息大类:", alarmMsg.getCategory());
+            log.error("暂不支持的消息大类: {}", alarmMsg.getCategory());
         }
-
     }
 
     /**
@@ -213,10 +204,8 @@ public class DhIccHandler extends BasePlatformHandler {
                 }
                 else{
                     deviceService.deleteZaSysDeviceById(zaSysDevice.getId());
-                    MsgProcessContext.addMsg(
-                            MessageBuilder.buildDevice(
-                                    zaSysDevice, MessageConstants.MSG_TYPE_DEVICE_DEL, "ICC平台同步删除设备")
-                    );
+                    report(MessageBuilder.buildDevice(
+                            zaSysDevice, MessageConstants.MSG_TYPE_DEVICE_DEL, "ICC平台同步删除设备"));
                 }
             }else{
                 log.info("摄像机设备变更{}，将进行一次设备同步", alarmMsg.getMethod());
@@ -240,10 +229,16 @@ public class DhIccHandler extends BasePlatformHandler {
                 callRecord.setEndTime(new Date(info.getLong("endTime")));
             }
 
-            MqMessage message = MqMessage.createBusiness(
-                    zaSysDevice, "vi", PROTOCOL_NAME, JSONObject.toJSONString(callRecord), null
-            );
-            consumeMsg(message);
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("callerCode", callRecord.getCallerCode());
+            data.put("callerName", callRecord.getCallingDeviceName());
+            data.put("calleeCode", callRecord.getCalleeCode());
+            data.put("calleeName", callRecord.getCalledDeviceName());
+            data.put("connectStatus", callRecord.getConnectStatus());
+            data.put("beginTime", callRecord.getBeginTime() == null ? null : callRecord.getBeginTime().getTime());
+            data.put("endTime", callRecord.getEndTime() == null ? null : callRecord.getEndTime().getTime());
+            data.put("duration", callRecord.getCallDuration());
+            reportBusiness(zaSysDevice, "call", "可视对讲", null, data);
         }
         else if(alarmMsg.getMethod().equalsIgnoreCase("car.access")) {
             CarIoMsg carIoMsg = new CarIoMsg();
@@ -272,8 +267,12 @@ public class DhIccHandler extends BasePlatformHandler {
                 return;
             }
 
-            MqMessage message = MqMessage.createBusiness(zaSysDevice, "gate", PROTOCOL_NAME, JSONObject.toJSONString(carIoMsg), null);
-            consumeMsg(message);
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("action", carIoMsg.getType());
+            data.put("plate", carIoMsg.getPlate());
+            data.put("gateName", carIoMsg.getGateName());
+            data.put("time", carIoMsg.getIoTime() == null ? null : carIoMsg.getIoTime().getTime());
+            reportBusiness(zaSysDevice, "gate", "车辆通行", carIoMsg.getImgFile(), data);
 
         }else {
             //cardRecord.offline	离线补采刷卡记录	门禁管理
@@ -299,9 +298,9 @@ public class DhIccHandler extends BasePlatformHandler {
         }
 
         // 门禁模块，如果是通行事件，按业务数据单独处理
-        if(alarmInfo.getUnitType() == 7){
+        if(alarmInfo.getUnitType() == 7 && StringUtils.isNotEmpty(alarmInfo.getExtend())){
             JSONObject ext = JSONObject.parseObject(alarmInfo.getExtend());
-            if(ext.containsKey("openResult") && ext.getInteger("openResult") == 1){
+            if(ext != null && ext.containsKey("openResult") && Integer.valueOf(1).equals(ext.getInteger("openResult"))){
                 DoorIoMsg doorIoMsg = new DoorIoMsg();
                 doorIoMsg.setDoorName(ext.getString("acsChannelName"));
                 doorIoMsg.setMsgId(ext.getString("id"));
@@ -309,54 +308,40 @@ public class DhIccHandler extends BasePlatformHandler {
                 doorIoMsg.setIoTime(ext.getDate("swingTime"));
                 doorIoMsg.setPersonNo(ext.getString("personCode"));
                 doorIoMsg.setName(ext.getString("personName"));
-                doorIoMsg.setUserType(ext.getInteger("vRecordFlag") == 0 ? "0" :"1");
+                Integer visitor = ext.getInteger("vRecordFlag");
+                doorIoMsg.setUserType(visitor != null && visitor == 0 ? "0" : "1");
                 doorIoMsg.setImgFile(iccService.downloadImg(ext.getString("recordImage1"), alarmInfo.getDeviceCode()));
-                if(ext.getString("openTypeStr").contains("开门")){
-                    doorIoMsg.setType("1");
-                }else{
-                    doorIoMsg.setType("2");
-                }
+                String openType = ext.getString("openTypeStr");
+                doorIoMsg.setType(openType != null && openType.contains("开门") ? "1" : "2");
 
-                MqMessage message = MqMessage.createBusiness(zaSysDevice, "door", PROTOCOL_NAME, JSONObject.toJSONString(doorIoMsg), null);
-                consumeMsg(message);
+                Map<String, Object> data = new LinkedHashMap<>();
+                data.put("action", doorIoMsg.getType());
+                data.put("personName", doorIoMsg.getName());
+                data.put("personNo", doorIoMsg.getPersonNo());
+                data.put("idNum", doorIoMsg.getIdnum());
+                data.put("userType", doorIoMsg.getUserType());
+                data.put("doorName", doorIoMsg.getDoorName());
+                data.put("time", doorIoMsg.getIoTime() == null ? null : doorIoMsg.getIoTime().getTime());
+                reportBusiness(zaSysDevice, "door", "门禁通行", doorIoMsg.getImgFile(), data);
                 return;
             }
         }
 
-        DahuaAlarmVo alarmVo = new DahuaAlarmVo();
-        alarmVo.setCode(zaSysDevice.getCode());
-        alarmVo.setName(zaSysDevice.getName());
-        alarmVo.setIp(zaSysDevice.getIp());
         if(alarmInfo.getStatus() == null) {
-            //告警
-            alarmVo.setAlarmType(alarmInfo.getAlarmType());
-            alarmVo.setAlarmTime(alarmInfo.getAlarmDate()*1000);
-            //如果有图片就先下载
+            String pic = null;
             if(StringUtils.isNotEmpty(alarmInfo.getAlarmPicture())){
-                alarmVo.setAlarmImage(iccService.downloadImg(alarmInfo.getAlarmPicture(), zaSysDevice.getCode(), alarmVo.getAlarmType()));
+                pic = iccService.downloadImg(alarmInfo.getAlarmPicture(), zaSysDevice.getCode(), alarmInfo.getAlarmType());
             }
-            alarmVo.setAlarmStat(alarmInfo.getAlarmStat());
-        }else {
-            //状态事件
-            if (alarmInfo.getStatus() == 1) {
-                //上线
-                alarmVo.setAlarmType(Integer.parseInt(AlarmType.ONLINE.getCode()));
-                alarmVo.setComment("设备上线");
-                alarmVo.setAlarmStat(2);
-            } else if (alarmInfo.getStatus() == 0) {
-                //离线
-                alarmVo.setAlarmType(Integer.parseInt(AlarmType.OFFLINE.getCode()));
-                alarmVo.setComment("设备离线");
-                alarmVo.setAlarmStat(1);
-            } else {
-                log.error("不支持告警消息: {}", alarmMsg);
-            }
-            alarmVo.setAlarmTime(alarmInfo.getUpdateTime().getTime());
+            reportAlarm(zaSysDevice, String.valueOf(alarmInfo.getAlarmType()), zaSysDevice.getName(), pic);
+            return;
         }
-        MqMessage.Facility facility = MqMessage.createFacility(zaSysDevice);
-        facility.setNet(null); //SDK接入暂时没有net字段
-        MqMessage message = MqMessage.createAlarm(zaSysDevice.getId(), PROTOCOL_NAME, facility, alarmVo.getAlarmType()+"", JSONObject.toJSONString(alarmVo));
-        consumeMsg(message);
+        if (alarmInfo.getStatus() == 1) {
+            devicePresenceService.explicitOnline(zaSysDevice, "设备上线");
+        } else if (alarmInfo.getStatus() == 0) {
+            devicePresenceService.explicitOffline(zaSysDevice, "设备离线");
+        } else {
+            log.error("不支持的设备状态: {}", alarmMsg);
+        }
     }
 
 }

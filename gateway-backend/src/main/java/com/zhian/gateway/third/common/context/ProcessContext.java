@@ -1,6 +1,6 @@
 package com.zhian.gateway.third.common.context;
 
-import com.zhian.gateway.third.common.bo.ProcessInfo;
+import com.zhian.gateway.core.message.bo.ProcessInfo;
 
 /**
  * 消息处理上下文对象

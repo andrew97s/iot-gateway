@@ -3,9 +3,9 @@ package com.zhian.gateway.third.video.jinzhi;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysPlatform;
-import com.zhian.gateway.third.PluginHealthResult;
+import com.zhian.gateway.core.plugin.PluginHealthResult;
 import com.zhian.gateway.third.common.BasePlatformHandler;
-import com.zhian.gateway.third.common.bo.ProcessInfo;
+import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
 import com.zhian.gateway.third.common.constants.DeviceType;
 import com.zhian.gateway.third.video.jinzhi.bo.JzMessage;
 import com.zhian.gateway.third.video.jinzhi.util.JzControlUtil;
@@ -16,8 +16,6 @@ import org.springframework.stereotype.Component;
 
 import javax.websocket.CloseReason;
 import javax.websocket.Session;
-import java.awt.*;
-import java.io.*;
 import java.util.*;
 import java.util.List;
 
@@ -68,25 +66,33 @@ public class JinZhiHandler extends BasePlatformHandler<JzMessage> {
         dc.setModel(JinzhiConst.MODEL_NAME);
         List<ZaSysDevice> list = deviceService.selectZaSysDeviceList(dc);
         for (ZaSysDevice gateway : list) {
-            //原网关不在线，现在上线了
-            if (sessionMap.containsKey(gateway.getCode()) && "0".equalsIgnoreCase(gateway.getOnline())) {
-                gateway.setOnline("1");
-                deviceService.updateZaSysDevice(gateway);
-                // TODO
-//                pushState(gateway, AlarmType.ONLINE.getCode());
-            } else if (!sessionMap.containsKey(gateway.getCode()) && "1".equalsIgnoreCase(gateway.getOnline())) {
-                //原网关在线，现在不在线了
-                gateway.setOnline("0");
-                deviceService.updateZaSysDevice(gateway);
-//                pushState(gateway, AlarmType.OFFLINE.getCode());
+            if (sessionMap.containsKey(gateway.getCode())) {
+                markOnline(gateway, "视频网关连接在线");
+            } else {
+                markOffline(gateway, "视频网关连接断开");
             }
         }
         return running;
     }
 
     @Override
-    public void syncDevice() {
-
+    public DeviceSyncInfo syncDevice() {
+        if (!isAlive()) {
+            return DeviceSyncInfo.fail("插件未运行");
+        }
+        int sessions = 0;
+        for (Session session : new ArrayList<>(sessionMap.values())) {
+            if (session != null && session.isOpen()) {
+                JinzhiWebSocket.sendMsg(session, JinzhiWebSocket.DEVICE_LIST_GET_REQ);
+                sessions++;
+            }
+        }
+        if (sessions == 0) {
+            return DeviceSyncInfo.fail("没有在线的视频网关连接");
+        }
+        DeviceSyncInfo info = DeviceSyncInfo.success(sessions);
+        info.setMsg("已向 " + sessions + " 路视频网关请求设备列表");
+        return info;
     }
 
     @Override
@@ -136,13 +142,8 @@ public class JinZhiHandler extends BasePlatformHandler<JzMessage> {
     }
 
     @Override
-    public String getPlatform() {
+    public String getCode() {
         return PLATFORM_NAME;
-    }
-
-    @Override
-    public String getProtocol() {
-        return PROTOCOL_NAME;
     }
 
     /**
@@ -163,7 +164,7 @@ public class JinZhiHandler extends BasePlatformHandler<JzMessage> {
      * @return null
      */
     @Override
-    public void doProcessMsg(JzMessage msg) {
+    public void doHandle(JzMessage msg) {
         JzMsgUtil.processMessage(msg);
     }
 }

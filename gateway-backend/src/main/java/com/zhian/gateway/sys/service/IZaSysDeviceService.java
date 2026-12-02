@@ -110,7 +110,7 @@ public interface IZaSysDeviceService extends IService<ZaSysDevice>
     public String importData(List<ZaSysDevice> dataList, Boolean isUpdateSupport, String operName);
 
     /**
-     * 更新设备在线状态，并通过 MessageSyncHandler 推送设备状态变更事件
+     * 更新设备在线状态，并通过 ZaUpstreamService 推送设备状态变更事件
      *
      * @param code   设备编码
      * @param pfCode 平台代码

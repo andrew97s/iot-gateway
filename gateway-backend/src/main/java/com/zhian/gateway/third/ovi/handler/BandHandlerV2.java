@@ -1,17 +1,14 @@
 package com.zhian.gateway.third.ovi.handler;
 
 import cn.hutool.core.util.StrUtil;
-import com.alibaba.fastjson2.JSON;
 import com.zhian.gateway.common.constant.Constants;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.consts.DeviceTypeEnum;
-import com.zhian.gateway.consts.DictValue;
+import com.zhian.gateway.core.message.bo.TelemetryPayload;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.third.common.BasePlatformHandler;
-import com.zhian.gateway.third.common.bo.DeviceUpdReq;
-import com.zhian.gateway.third.common.bo.ProcessInfo;
-import com.zhian.gateway.third.common.bo.SyncDevice;
-import com.zhian.gateway.third.common.util.DeviceUtil;
+import com.zhian.gateway.core.presence.bo.SyncDevice;
+import com.zhian.gateway.core.presence.util.DeviceUtil;
 import com.zhian.gateway.third.ovi.vo.BandDataV2;
 import com.zhian.gateway.third.vo.ControlVo;
 import com.zhian.gateway.third.vo.MqMessage;
@@ -36,12 +33,7 @@ public class BandHandlerV2 extends BasePlatformHandler<BandDataV2> {
     private static boolean RUNNING = false;
 
     @Override
-    public String getPlatform() {
-        return "aqsh";
-    }
-
-    @Override
-    public String getProtocol() {
+    public String getCode() {
         return "aqsh";
     }
 
@@ -51,7 +43,7 @@ public class BandHandlerV2 extends BasePlatformHandler<BandDataV2> {
     }
 
     @Override
-    public void doProcessMsg(BandDataV2 data) {
+    public void doHandle(BandDataV2 data) {
         // 获取消息类型
         String dataType = data.getDataType();
         String imei = data.getData() != null ?
@@ -63,42 +55,25 @@ public class BandHandlerV2 extends BasePlatformHandler<BandDataV2> {
                 .typeCode(DeviceTypeEnum.BRACELET.getCode())
                 // 此处设备型号固定写死
                 .model(data.getData() != null ? data.getData().getModel() : "aqsh01")
-                .pfCode(getPlatform())
+                .pfCode(getCode())
                 .wireless(Constants.YES).build();
-        ZaSysDevice device = DeviceUtil.syncDevice(syncDevice,this);
-        List<MqMessage> msgList = new ArrayList<>();
+        ZaSysDevice device = DeviceUtil.syncDevice(syncDevice);
+        markOnline(device, "收到手环数据");
 
-        //推送在线状态
-        cache.setCacheMapValue(CACHE_MAP, "heart_" + device.getId(), System.currentTimeMillis());
-        if (device.getOnline() == null || device.getOnline().equalsIgnoreCase(DictValue.DEVICE_OFFLINE)) {
-            device.setOnline(DictValue.DEVICE_ONLINE);
-            deviceService.updateZaSysDevice(device);
-            msgList.add( DeviceUtil.genMessage(DeviceUpdReq.newOnlineReq(device, null)));
-        }
-
-        MqMessage mqMessage;
-        ProcessInfo info = null;
-        // 构造巡检业务消息
         if (!"alarm".equals(dataType)) {
-            mqMessage = MqMessage.createBusiness(
-                    device.getId(),
-                    getProtocol(),
-                    extractFacility(data, device),
-                    data.getOriginalData()
-            );
-            msgList.add(mqMessage);
-            info = ProcessInfo.newBusiness(device  , JSON.toJSONString(data) , msgList);
-        } else {
-            // 构造告警消息
-            mqMessage = MqMessage.createAlarm(
-                    device.getId(),
-                    getProtocol(),
-                    extractFacility(data, device),
-                    data.getAlarmData().getNotificationType(),
-                    data.getOriginalData()
-            );
-            msgList.add(mqMessage);
-            info = ProcessInfo.newAlarm(device  , JSON.toJSONString(data) ,  msgList);
+            BandDataV2.Data body = data.getData();
+            List<TelemetryPayload.Telemetry> items = new ArrayList<>();
+            if (body != null) {
+                items.add(telemetryItem("battery", "电量", body.getBattery(), "%"));
+                items.add(telemetryItem("heartRate", "心率", body.getHeartRate(), "bpm"));
+                items.add(telemetryItem("bloodOxygen", "血氧", body.getBloodOxygen(), "%"));
+                items.add(telemetryItem("bloodPressureMax", "收缩压", body.getBloodPressureMax(), "mmHg"));
+                items.add(telemetryItem("bloodPressureMin", "舒张压", body.getBloodPressureMin(), "mmHg"));
+                items.add(telemetryItem("steps", "步数", body.getSteps(), null));
+            }
+            reportTelemetry(device, items);
+        } else if (data.getAlarmData() != null) {
+            reportAlarm(device, data.getAlarmData().getNotificationType(), "手环告警", null);
         }
     }
 
@@ -115,7 +90,7 @@ public class BandHandlerV2 extends BasePlatformHandler<BandDataV2> {
         facility.setWireless(true);
         // 此处收到消息及代表手环设备为正常在线状态
         facility.setOnLine(true);
-        facility.setPfCode(getPlatform());
+        facility.setPfCode(getCode());
         facility.setModel("aqsh01");
         facility.setType(device.getType());
         // 设备基础监测数据

@@ -54,6 +54,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                   or t.remark like concat('%"displayName"%', #{params.searchValue}, '%'))
             </if>
         </where>
+        order by t.id desc
     </select>
     
     <select id="selectZaSysDeviceById" parameterType="Long" resultMap="ZaSysDeviceResult">

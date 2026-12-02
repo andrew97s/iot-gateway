@@ -185,17 +185,18 @@ public class DahuaIccService {
     /**
      * 同步摄像机和状态,包括门禁/道闸等设备
      */
-    public void syncDevice(DhIccHandler handler) {
-        executor.schedule(()->{syncDevicePage(handler);}, 1, TimeUnit.SECONDS);
+    public int syncDevices(DhIccHandler handler) {
+        return syncDevicePage(handler);
     }
 
     /**
      * 同步摄像机和状态
      */
-    private void syncDevicePage(DhIccHandler handler) {
+    private int syncDevicePage(DhIccHandler handler) {
         IccCameraResponse response = null;
         JSONObject params = new JSONObject();
         params.put("pageSize", 100);
+        int count = 0;
         try{
             boolean syncSuccess = true;
             ZaSysDevice dc = new ZaSysDevice();
@@ -205,38 +206,43 @@ public class DahuaIccService {
             while (true){
                 params.put("pageNum", page);
                 response = HttpUtils.executeJson(URL_page, params, getHeader(), Method.POST, oauthConfig, IccCameraResponse.class);
-                if(!response.isSuccess()){
+                if (response == null || !response.isSuccess()) {
                     syncSuccess = false;
-                    log.error("ICC摘取设备失败: {} - {}", response.getCode(), response.getErrMsg());
-                    if(response.getCode().equals("27001007")){
+                    log.error("ICC摘取设备失败: {}", response == null ? "空响应" : response.getCode() + " - " + response.getErrMsg());
+                    if (response != null && "27001007".equals(response.getCode())) {
                         log.info("ICC令牌过期，将重新获取");
                         stop();
                         refreshToken();
                     }
                     break;
                 }
-                if(response.getData().getPageData() == null || response.getData().getPageData().size() == 0){
+                if (response.getData() == null || response.getData().getPageData() == null || response.getData().getPageData().isEmpty()) {
                     break;
                 }
 
                 for(IccCameraResponse.DeviceInfo deviceInfo:response.getData().getPageData()){
                     deviceMap.remove(deviceInfo.getDeviceCode());
-                    saveDevice(deviceInfo, handler);
+                    if (saveDevice(deviceInfo, handler)) {
+                        count++;
+                    }
                 }
                 page++;
             }
 
             //删除不存在的旧设备
             if(syncSuccess){
-                deviceMap.values().forEach(device->{
+                for (ZaSysDevice device : deviceMap.values()) {
                     zaSysDeviceService.deleteZaSysDeviceById(device.getId());
-                    handler.pushDevice(device, MqMessage.DEVICE_REMOVE, null);
-                });
+                    handler.report(com.zhian.gateway.core.message.builder.MessageBuilder.buildDevice(
+                            device, com.zhian.gateway.consts.MessageConstants.MSG_TYPE_DEVICE_DEL, "ICC平台同步删除设备"));
+                    count++;
+                }
                 deviceMap.clear();
             }
         }catch (Exception e){
             e.printStackTrace();
         }
+        return count;
     }
 
     /**
@@ -244,7 +250,15 @@ public class DahuaIccService {
      * @param deviceInfo
      * @param handler
      */
-    private void saveDevice(IccCameraResponse.DeviceInfo deviceInfo, DhIccHandler handler){
+    /** 配置里的 categories 形如 ",5,8,21,36"，摄像机(1)走上面的分支，不在这里判断。 */
+    private boolean categoryEnabled(DhIccHandler handler, Integer category) {
+        if (handler == null || handler.currentPlatform() == null || category == null) {
+            return false;
+        }
+        return handler.currentPlatform().getConfigStr("categories", "1").contains("," + category);
+    }
+
+    private boolean saveDevice(IccCameraResponse.DeviceInfo deviceInfo, DhIccHandler handler){
         ZaSysDevice camera = zaSysDeviceService.selectZaSysDeviceByCode(deviceInfo.getDeviceCode(), "icc");
         //设备已经存在
         if(camera != null){
@@ -256,19 +270,14 @@ public class DahuaIccService {
                     zaSysDeviceService.updateZaSysDevice(camera);
                 }
             }
-            if(!camera.getOnline().equalsIgnoreCase(deviceInfo.getIsOnline())){
-                camera.setOnline(deviceInfo.getIsOnline());
-                zaSysDeviceService.updateZaSysDevice(camera);
-                MqMessage.Facility facility = MqMessage.createFacility(camera);
-                MqMessage mqMessage = null;
-                if(deviceInfo.getIsOnline().equalsIgnoreCase("1")){
-                    mqMessage = MqMessage.createAlarm(camera.getId(), handler.getProtocol(), facility, AlarmType.ONLINE.getCode(), JSONObject.toJSONString(camera));
-                }else{
-                    mqMessage = MqMessage.createAlarm(camera.getId(), handler.getProtocol(), facility, AlarmType.OFFLINE.getCode(), JSONObject.toJSONString(camera));
+            if(deviceInfo.getIsOnline() != null && !deviceInfo.getIsOnline().equalsIgnoreCase(camera.getOnline())){
+                if ("1".equals(deviceInfo.getIsOnline())) {
+                    handler.markOnline(camera, "ICC平台同步在线");
+                } else {
+                    handler.markOffline(camera, "ICC平台同步离线");
                 }
-                handler.consumeMsg(mqMessage);
             }
-            return;
+            return true;
         }
         camera = new ZaSysDevice();
 
@@ -279,24 +288,24 @@ public class DahuaIccService {
         camera.setNet("icc");
         camera.setWireless("N");
         camera.setOnline(deviceInfo.getIsOnline());
-        camera.setPfCode(handler.getPlatform());
+        camera.setPfCode(handler.getCode());
         camera.setModel(deviceInfo.getDeviceModel());
 
         if(deviceInfo.getDeviceCategory() == 1) {
             //摄像机
             if (deviceInfo.getUnits() == null || deviceInfo.getUnits().size() == 0) {
                 log.error("摄像机{} - {}没有单元信息，无法添加", deviceInfo.getDeviceIp(), deviceInfo.getDeviceName());
-                return;
+                return false;
             }
             Optional<IccCameraResponse.UnitsInfo> unitsInfo = deviceInfo.getUnits().stream().filter(u -> u.getUnitType() == 1).findFirst();
             if (!unitsInfo.isPresent()) {
                 log.error("摄像机{} - {}没有视频通道，暂不添加", deviceInfo.getDeviceIp(), deviceInfo.getDeviceName());
-                return;
+                return false;
             }
             camera.setType(IccDeviceType.CAMERA);
             String channels = unitsInfo.get().getChannels().stream().map(IccCameraResponse.CameraChannel::getChannelCode).collect(Collectors.joining(","));
             camera.setRemark(channels);
-        }else if(DhIccHandler.zaSysPlatform.getConfigStr("categories", "1").contains(","+deviceInfo.getDeviceCategory())) {
+        }else if(categoryEnabled(handler, deviceInfo.getDeviceCategory())) {
             if (deviceInfo.getDeviceCategory() == 5) {
                 //卡口
                 camera.setType(IccDeviceType.ANPR);
@@ -318,19 +327,13 @@ public class DahuaIccService {
             }
         }else{
             log.error("暂时不需要接入的设备类型： {} - {} - {}", deviceInfo.getDeviceCategory(), deviceInfo.getDeviceType(), deviceInfo.getDeviceName());
-            //其它设备，暂不接入
-            return;
+            return false;
         }
 
-        //保存入库并推送
-        if(camera != null){
-            zaSysDeviceService.insertZaSysDevice(camera);
-
-            MqMessage.Facility facility = MqMessage.createFacility(camera);
-            MqMessage message = MqMessage.createDevice(camera.getId(), handler.getProtocol(), facility, JSONObject.toJSONString(camera));
-            message.setEventType(MqMessage.DEVICE_ADD);
-            handler.consumeMsg(message);
-        }
+        zaSysDeviceService.insertZaSysDevice(camera);
+        handler.report(com.zhian.gateway.core.message.builder.MessageBuilder.buildDevice(
+                camera, com.zhian.gateway.consts.MessageConstants.MSG_TYPE_DEVICE_ADD, "ICC平台同步发现新设备"));
+        return true;
     }
 
     /**
@@ -573,7 +576,7 @@ public class DahuaIccService {
      * @param camera
      * @param cmdValue
      */
-    public void ptz(ZaSysDevice camera, String cmdValue){
+    public void ptz(ZaSysDevice camera, String cmdValue, com.zhian.gateway.sys.domain.ZaSysPlatform platform){
 
         String url = "/evo-apigw/admin/API/DMS/Ptz/OperateDirect";
         String[] vs = cmdValue.split(":");
@@ -642,7 +645,7 @@ public class DahuaIccService {
 
         //设置延迟停止
         final String nextUrl = url;
-        String ptzDelay = DhIccHandler.zaSysPlatform.getConfigStr("ptzDelay", "3");
+        String ptzDelay = platform == null ? "3" : platform.getConfigStr("ptzDelay", "3");
         executor.schedule(()-> {
             postJson(nextUrl, param.set("command", "0"));
         },Integer.parseInt(ptzDelay), TimeUnit.SECONDS);

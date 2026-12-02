@@ -158,10 +158,10 @@ public class JadeBirdDetectorApi
         try{
             // 设置请求源IP
             boxMsg.setIp(ServletUtil.getClientIP(request));
-            jadebirdDetectorHandler.processMsg(boxMsg);
+            jadebirdDetectorHandler.handle(boxMsg);
         }catch (Exception e) {
             e.printStackTrace();
-            log = zaSysErrorService.log(ZaSysError.TYPE_DATA, jadebirdDetectorHandler.getPlatform(), "消息处理失败: " + e.getMessage(), boxMsg.getMsg());
+            log = zaSysErrorService.log(ZaSysError.TYPE_DATA, jadebirdDetectorHandler.getCode(), "消息处理失败: " + e.getMessage(), boxMsg.getMsg());
             results = "N";
         }
         ZaSysDevice device = MessageUtil.getDevice();
@@ -170,7 +170,7 @@ public class JadeBirdDetectorApi
             zaSysMessageService.log(device, BoxMsg.TYPE_REGISTER, boxMsg.getMsg(), results);
             MessageUtil.clear();
         }else if(!boxMsg.getType().equalsIgnoreCase(DetectorMsg.TYPE_HEARTBEAT) &&log == 0){
-            zaSysErrorService.log(ZaSysError.TYPE_MQ, jadebirdDetectorHandler.getPlatform(), "消息被忽略", boxMsg.getMsg());
+            zaSysErrorService.log(ZaSysError.TYPE_MQ, jadebirdDetectorHandler.getCode(), "消息被忽略", boxMsg.getMsg());
         }
     }
 

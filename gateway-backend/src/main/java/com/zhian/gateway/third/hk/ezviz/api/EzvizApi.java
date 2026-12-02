@@ -39,7 +39,7 @@ public class EzvizApi {
         try {
             req = JSON.parseObject(body, WebhookReq.class);
             WebhookReq finalReq = req;
-            CompletableFuture.runAsync(() -> handler.processMsg(finalReq))
+            CompletableFuture.runAsync(() -> handler.handle(finalReq))
                     .whenComplete((r,s)-> {
                         // TODO 记录日志
                     })

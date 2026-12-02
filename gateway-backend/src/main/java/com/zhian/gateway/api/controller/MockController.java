@@ -10,7 +10,7 @@ import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysEvent;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
 import com.zhian.gateway.sys.service.IZaSysEventService;
-import com.zhian.gateway.third.ThirdHandler;
+import com.zhian.gateway.core.plugin.ThirdHandler;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
@@ -68,7 +68,7 @@ public class MockController extends BaseController {
                 .append("\",\"facilitiesTypeCode\":\"").append(sysDevice.getType())
                 .append("\",\"net\":\"").append(sysDevice.getNet()).append("\"}")
                 .append("}");
-        jadebirdInnerHandler.processMsg(sb.toString());
+        jadebirdInnerHandler.handle(sb.toString());
         return R.success();
     }
 

@@ -3,36 +3,27 @@ package com.zhian.gateway.third.jadebird;
 import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONArray;
 import com.alibaba.fastjson2.JSONObject;
+import com.zhian.gateway.common.constant.Constants;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.common.utils.ip.IpUtils;
-import com.zhian.gateway.common.utils.spring.SpringUtils;
 import com.zhian.gateway.consts.AlarmConstants;
 import com.zhian.gateway.consts.DeviceTypeEnum;
-import com.zhian.gateway.core.message.MsgProcessContext;
-import com.zhian.gateway.core.message.builder.MessageBuilder;
-import com.zhian.gateway.sys.domain.ZaAlarmType;
+import com.zhian.gateway.core.message.bo.MsgProcessContext;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysPlatform;
-import com.zhian.gateway.sys.service.TypeMappingService;
 import com.zhian.gateway.sys.utils.MessageUtil;
 import com.zhian.gateway.third.common.BasePlatformHandler;
-import com.zhian.gateway.third.common.bo.DeviceUpdReq;
-import com.zhian.gateway.third.common.bo.ProcessInfo;
-import com.zhian.gateway.third.common.bo.SyncDevice;
-import com.zhian.gateway.third.common.util.DeviceUtil;
+import com.zhian.gateway.core.presence.bo.SyncDevice;
+import com.zhian.gateway.core.presence.util.DeviceUtil;
 import com.zhian.gateway.third.common.vo.BoxAlarmInfo;
 import com.zhian.gateway.third.common.vo.BoxDeviceInfo;
 import com.zhian.gateway.third.jadebird.vo.BoxMsg;
 import com.zhian.gateway.third.vo.ControlVo;
-import com.zhian.gateway.third.vo.MqMessage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
-import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -43,7 +34,6 @@ import java.util.regex.Pattern;
 @Slf4j
 public class JadebirdBoxHandler extends BasePlatformHandler<BoxMsg> {
     public static final String PLATFORM_NAME = "jbox";
-    public static final String PROTOCOL_NAME = "jbox";
     public static final String CACHE_MAP = "jbox";
     public static final Integer OFFLINE_HOURS = 1;
     private static ZaSysPlatform zaSysPlatform;
@@ -93,13 +83,8 @@ public class JadebirdBoxHandler extends BasePlatformHandler<BoxMsg> {
     }
 
     @Override
-    public String getPlatform() {
+    public String getCode() {
         return PLATFORM_NAME;
-    }
-
-    @Override
-    public String getProtocol() {
-        return "jbox";
     }
 
 
@@ -122,14 +107,13 @@ public class JadebirdBoxHandler extends BasePlatformHandler<BoxMsg> {
      * @return
      */
     @Override
-    public ProcessInfo doProcessMsg(BoxMsg boxMsg) {
+    public void doHandle(BoxMsg boxMsg) {
         if (boxMsg == null) {
             log.error("不支持消息类型： {}", boxMsg);
             MsgProcessContext.failed("接收消息为空!");
-            return null;
+            return;
         }
 
-        ProcessInfo info = null;
         String msg = boxMsg.getMsg();
         //心跳
         switch (boxMsg.getType()) {
@@ -156,7 +140,7 @@ public class JadebirdBoxHandler extends BasePlatformHandler<BoxMsg> {
                 break;
             }
             case BoxMsg.TYPE_REGISTER_CAMERA:
-                info = registerCameras(msg);
+                registerCameras(msg);
                 break;
             case BoxMsg.TYPE_ALARM: {
                 BoxAlarmInfo alarmInfo = JSONObject.parseObject(msg, BoxAlarmInfo.class);
@@ -168,33 +152,20 @@ public class JadebirdBoxHandler extends BasePlatformHandler<BoxMsg> {
                 if (sysDevice == null) {
                     String errMsg = String.format("云盒设备%s未注册!", alarmInfo.getDeviceId());
                     MsgProcessContext.failed(errMsg);
-                    return null;
+                    return;
                 }
                 MsgProcessContext.getProcessInfo().setDevice(sysDevice);
 
-                TypeMappingService mappingService = SpringUtils.getBean(TypeMappingService.class);
                 String alarmCode = alarmInfo.getAlgorithmId()
                         + (alarmInfo.getEventState() == 0
                         ? AlarmConstants.ALARM_SUFFIX_ON
                         : AlarmConstants.ALARM_SUFFIX_OFF);
-                Optional<ZaAlarmType> type = mappingService.resolveAlarmType(getPlatform(), alarmCode);
-                if (!type.isPresent()) {
-                    String errMsg = String.format("告警类型%s未注册!", alarmCode);
-                    MsgProcessContext.failed(errMsg);
-
-                    return null;
-                }
-
-                MsgProcessContext.addMsg(
-                        MessageBuilder.buildAlarm(sysDevice, type.get(), "", alarmInfo.getPicUrl())
-                );
+                reportAlarm(sysDevice, alarmCode, "", alarmInfo.getPicUrl());
                 break;
             }
             default:
                 log.error("不支持云盒消息类型: {}", boxMsg.getType());
         }
-
-        return info;
     }
 
     /**
@@ -212,7 +183,7 @@ public class JadebirdBoxHandler extends BasePlatformHandler<BoxMsg> {
                 .typeCode(DeviceTypeEnum.WCB.getCode())
                 .pfCode(zaSysPlatform.getCode())
                 .wireless("0")
-                .heartbeat(Boolean.TRUE)
+                .heartbeat(Constants.YES)
                 .heartbeatTimeoutSec(3600)
                 .ip(deviceInfo.getIp()).build();
         ZaSysDevice sysDevice = DeviceUtil.syncDevice(syncDevice);
@@ -227,7 +198,7 @@ public class JadebirdBoxHandler extends BasePlatformHandler<BoxMsg> {
      *
      * @param msg msg
      */
-    private ProcessInfo registerCameras(String msg) {
+    private void registerCameras(String msg) {
         String ip = IpUtils.getIpAddr();
         ZaSysDevice boxInfo = null;
 
@@ -237,7 +208,7 @@ public class JadebirdBoxHandler extends BasePlatformHandler<BoxMsg> {
         List<ZaSysDevice> list = deviceService.selectZaSysDeviceList(dc);
         if (StringUtils.isEmpty(list)) {
             log.error("云盒 {} 未注册", ip);
-            return null;
+            return;
         }
 
         boxInfo = list.get(0);
@@ -248,7 +219,6 @@ public class JadebirdBoxHandler extends BasePlatformHandler<BoxMsg> {
         Pattern pattern = Pattern.compile("\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b");
 
         JSONArray cameraList = JSONArray.parseArray(msg);
-        List<MqMessage> msgList = new ArrayList<>();
         for (int i = 0; i < cameraList.size(); i++) {
             JSONObject camera = cameraList.getJSONObject(i);
             String rtsp = camera.getString("rtspUrl");
@@ -272,7 +242,7 @@ public class JadebirdBoxHandler extends BasePlatformHandler<BoxMsg> {
                         .net("null")
                         .model("")
                         .typeCode("camera")
-                        .pfCode(getPlatform())
+                        .pfCode(getCode())
                         .wireless("1")
                         .ip(dc.getIp())
                         .remark(JSON.toJSONString(camera))
@@ -285,7 +255,5 @@ public class JadebirdBoxHandler extends BasePlatformHandler<BoxMsg> {
 
             // TODO 青鸟云盒设备已淘汰 ，此处不处理云盒业务
         }
-
-        return ProcessInfo.newDevice(boxInfo, msg, msgList);
     }
 }

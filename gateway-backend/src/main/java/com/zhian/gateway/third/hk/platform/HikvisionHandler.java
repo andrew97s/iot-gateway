@@ -14,22 +14,18 @@ import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.utils.DateUtils;
 import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.consts.MessageConstants;
-import com.zhian.gateway.core.message.MsgProcessContext;
+import com.zhian.gateway.core.message.bo.MsgProcessContext;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysError;
 import com.zhian.gateway.sys.domain.ZaSysPlatform;
 import com.zhian.gateway.third.common.BasePlatformHandler;
-import com.zhian.gateway.third.common.bo.DeviceSyncInfo;
-import com.zhian.gateway.third.common.bo.ProcessInfo;
+import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
 import com.zhian.gateway.third.common.constants.DeviceType;
-import com.zhian.gateway.third.common.constants.MsgConstants;
 import com.zhian.gateway.third.hk.platform.consts.PlatformConstants;
 import com.zhian.gateway.third.hk.platform.vo.*;
-import com.zhian.gateway.third.video.jinzhi.JinZhiHandler;
 import com.zhian.gateway.third.video.vo.VideoRecord;
 import com.zhian.gateway.third.vo.ControlVo;
-import com.zhian.gateway.third.vo.MqMessage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.DependsOn;
 import org.springframework.stereotype.Component;
@@ -53,16 +49,11 @@ import static java.lang.Thread.sleep;
  */
 @Component("hikvisionHandler")
 @Slf4j
-@DependsOn(value = "gatewayHandler")
 public class HikvisionHandler extends BasePlatformHandler<String> {
     /**
      * The constant PLATFORM_NAME.
      */
     public static final String PLATFORM_NAME = "hikvision";
-    /**
-     * The constant PROTOCOL_NAME.
-     */
-    public static final String PROTOCOL_NAME = "hik";
     /**
      * The constant GATE_WAY_NET_CODE.
      */
@@ -96,13 +87,13 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
         artemisConfig.setAppSecret(platform.getConfigStr("secret"));//合作方 Secret
 
         log.info("开始对接海康平台 {}: {}", platform.getIp(), platform.getConfig());
-        //注册网关
-        addGateway();
-        //注册平台
-        syncCamera();
-        // 尝试订阅海康平台事件
-        trySubscribe(platform);
+        this.platform = platform;
         running = true;
+        openSync("海康网关注册", () -> {
+            addGateway();
+            return DeviceSyncInfo.success(1);
+        });
+        trySubscribe(platform);
         return true;
     }
 
@@ -114,9 +105,19 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
     }
 
     @Override
+    public DeviceSyncInfo syncDevice() {
+        if (!isAlive()) {
+            return DeviceSyncInfo.fail("插件未运行");
+        }
+        return openSync("海康设备同步", () -> DeviceSyncInfo.success(syncCamera()));
+    }
+
+    @Override
     public DeviceSyncInfo syncDeviceStatus() {
-        syncCameraOnline();
-        return DeviceSyncInfo.success(1);
+        return openSync("海康在线状态", () -> {
+            syncCameraOnline();
+            return DeviceSyncInfo.success(1);
+        });
     }
 
     @Override
@@ -125,7 +126,7 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
     }
 
     @Override
-    public void doProcessMsg(String hkEvent) {
+    public void doHandle(String hkEvent) {
         // TODO 海康事件对象过于复杂-此处直接解析成JSON(需后期封装对应VO处理)
         JSONObject event = JSON.parseObject(hkEvent);
 
@@ -145,43 +146,31 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
         } else {
             log.warn("海康事件处理失败,消息未提取到有效设备编码字段!");
         }
-        List<MqMessage> msgList = new ArrayList<>();
-        String msgType = MsgConstants.MSG_TYPE_BUSINESS;
-
         if (StrUtil.isNotBlank(eventType) && device != null) {
-            // 人脸业务事件
+            if (OFFLINE_EVENT.equals(eventType)) {
+                markOffline(device, "海康监控点离线");
+                return;
+            }
             if (FACE_EVENTS.contains(eventType)) {
                 imageUrl = findValue(event, "bkgUrl");
-                // 保存消息
-                msgList.add(
-                        MqMessage.createBusiness(device, eventType, getProtocol(), hkEvent, imageUrl)
-                );
+                Map<String, Object> data = new HashMap<>();
+                data.put("eventType", eventType);
+                data.put("happenTime", findValue(event, "happenTime"));
+                reportBusiness(device, "face", "人脸识别", imageUrl, data);
+                return;
             }
-            // 告警事件
-            else {
-                // 尝试手动抓图
-                if (StrUtil.isBlank(imageUrl)) {
-                    Map<String, Object> params = new HashMap<>();//post 请求的查询参数
-                    params.put("cameraIndexCode", device.getCode());
-                    try {
-                        imageUrl = request(
-                                "/api/video/v1/manualCapture", params, HikUrlResult.class
-                        ).getData().getPicUrl();
-                    } catch (Exception e) {
-                        log.error("海康手动抓图失败,msg:{}", e.getMessage());
-                    }
+            if (StrUtil.isBlank(imageUrl)) {
+                Map<String, Object> params = new HashMap<>();
+                params.put("cameraIndexCode", device.getCode());
+                try {
+                    imageUrl = request(
+                            "/api/video/v1/manualCapture", params, HikUrlResult.class
+                    ).getData().getPicUrl();
+                } catch (Exception e) {
+                    log.error("海康手动抓图失败,msg:{}", e.getMessage());
                 }
-                // 处理离线告警
-                if (OFFLINE_EVENT.equals(eventType) && Constants.YES.equals(device.getOnline())) {
-                    device.setOnline(Constants.NO);
-                    deviceService.updateZaSysDevice(device);
-                }
-
-                msgList.add(genAlarm(device, eventType, imageUrl, hkEvent));
-                msgType = MsgConstants.MSG_TYPE_ALARM;
             }
-
-            ProcessInfo.newInstance(device, hkEvent, msgType, msgList);
+            reportAlarm(device, eventType, eventType, imageUrl);
         }
 
     }
@@ -219,55 +208,53 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
     private void syncCameraOnline() {
         log.info("开始同步海康平台的摄像机状态");
         Set<String> cameraIds = new HashSet<>();
-        Map<String, Object> params = new HashMap<>();//post 请求的查询参数
+        Map<String, Object> params = new HashMap<>();
         params.put("pageSize", PAGE_SIZE);
-        new Thread(() -> {
-            try {
-                int page = 1;
-                while (true) {
-                    params.put("pageNo", page);
-                    HikOnlineResult result = request("/api/nms/v1/online/camera/get", params, HikOnlineResult.class);
-                    if (!result.isSuccess()) {
-                        log.error("获取摄像机信息失败: {} - {}", result.getCode(), result.getMsg());
-                        break;
-                    }
+        try {
+            int page = 1;
+            while (true) {
+                params.put("pageNo", page);
+                HikOnlineResult result = request("/api/nms/v1/online/camera/get", params, HikOnlineResult.class);
+                if (result == null || !result.isSuccess()) {
+                    log.error("获取摄像机在线状态失败: {}", result == null ? "空响应" : result.getCode() + " - " + result.getMsg());
+                    break;
+                }
+                if (result.getData() == null || result.getData().getList() == null || result.getData().getList().length == 0) {
+                    break;
+                }
 
-                    if (result.getData().getList() == null || result.getData().getList().length == 0) {
-                        break;
+                for (HikOnline status : result.getData().getList()) {
+                    String code = StringUtils.isNotEmpty(status.getIndexCode()) ? status.getIndexCode() : status.getDeviceIndexCode();
+                    if (code == null) {
+                        continue;
                     }
-
-                    for (HikOnline status : result.getData().getList()) {
-                        ZaSysDevice camera = deviceService.selectZaSysDeviceByCode(status.getDeviceIndexCode(), GATE_WAY_NET_CODE);
-                        if (camera != null && !camera.getOnline().equalsIgnoreCase(status.getOnline())) {
-                            MsgProcessContext.addMsg(
-                                    MessageBuilder.buildDeviceState(
-                                            camera, status.getOnline(), "海康安防平台主动同步设备状态"
-                                    )
-                            );
-                        }
-                        cameraIds.add(status.getDeviceIndexCode());
+                    cameraIds.add(code);
+                    ZaSysDevice camera = deviceService.selectZaSysDeviceByCode(code, GATE_WAY_NET_CODE);
+                    if (camera == null || status.getOnline() == null || status.getOnline().equalsIgnoreCase(camera.getOnline())) {
+                        continue;
                     }
-                    if (cameraIds.size() < result.getData().getTotal()) {
-                        page++;
-                        sleep(1000);
-                    } else {
-                        break;
+                    // 海康在线接口：0 离线，1 在线。只认这两个值，避免把未知状态写成在线。
+                    if ("0".equals(status.getOnline())) {
+                        markOffline(camera, "海康安防平台主动同步设备状态");
+                    } else if ("1".equals(status.getOnline())) {
+                        markOnline(camera, "海康安防平台主动同步设备状态");
                     }
                 }
-            } catch (Exception e) {
-                e.printStackTrace();
+                if (cameraIds.size() < result.getData().getTotal()) {
+                    page++;
+                    sleep(1000);
+                } else {
+                    break;
+                }
             }
-        }).start();
+        } catch (Exception e) {
+            log.error("同步海康摄像机在线状态失败", e);
+        }
     }
 
     @Override
-    public String getPlatform() {
+    public String getCode() {
         return PLATFORM_NAME;
-    }
-
-    @Override
-    public String getProtocol() {
-        return PROTOCOL_NAME;
     }
 
     @Override
@@ -519,17 +506,12 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
     private void addGateway() {
         ZaSysDevice dc = deviceService.selectZaSysDeviceByCode(GATE_WAY_NET_CODE, GATE_WAY_NET_CODE);
         if (dc != null) {
-            //如果设备已存在，更新IP
-            if (!dc.getIp().equalsIgnoreCase(zaSysPlatform.getIp())) {
+            if (zaSysPlatform.getIp() != null && !zaSysPlatform.getIp().equalsIgnoreCase(dc.getIp())) {
                 dc.setIp(zaSysPlatform.getIp());
                 deviceService.updateZaSysDevice(dc);
+                report(MessageBuilder.buildDevice(dc, MessageConstants.MSG_TYPE_DEVICE_UPD, "海康平台地址变更"));
             }
-            // 同步网关设备状态
-            MsgProcessContext.addMsg(
-                    MessageBuilder.buildDeviceState(
-                            dc, "1", "海康平台注册发现同步"
-                    )
-            );
+            markOnline(dc, "海康平台在线");
         } else {
             //保存新设备信息
             dc = new ZaSysDevice();
@@ -540,7 +522,7 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
             dc.setOnline("1");
             dc.setWireless("0");
             dc.setName("海康安防平台 " + zaSysPlatform.getIp());
-            dc.setPfCode(JinZhiHandler.PLATFORM_NAME);
+            dc.setPfCode(PLATFORM_NAME);
             dc.setIp(zaSysPlatform.getIp());
             dc.setOnline("1");
             deviceService.insertZaSysDevice(dc);
@@ -556,58 +538,51 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
     /**
      * 从海康平台同步摄像机信息
      */
-    private void syncCamera() {
+    private int syncCamera() throws Exception {
         log.info("开始同步海康平台的摄像机信息");
         Set<String> cameraIds = new HashSet<>();
-        Map<String, Object> params = new HashMap<>();//post 请求的查询参数
+        Map<String, Object> params = new HashMap<>();
         params.put("pageSize", PAGE_SIZE);
-        new Thread(() -> {
-            try {
-                int page = 1;
-                while (true) {
-                    params.put("pageNo", page + "");
-                    HikCameraResult result = request("/api/resource/v1/cameras", params, HikCameraResult.class);
-                    if (!result.isSuccess()) {
-                        log.error("获取摄像机信息失败: {} - {}", result.getCode(), result.getMsg());
-                        break;
-                    }
-
-                    if (result.getData().getList() == null || result.getData().getList().length == 0) {
-                        break;
-                    }
-
-                    for (HikCamera camera : result.getData().getList()) {
-                        ZaSysDevice dc = addCamera(camera);
-                        cameraIds.add(dc.getCode());
-                    }
-                    if (cameraIds.size() < result.getData().getTotal()) {
-                        page++;
-                        sleep(1000);
-                    } else {
-                        break;
-                    }
-                }
-            } catch (Exception e) {
-                e.printStackTrace();
+        boolean listed = false;
+        int page = 1;
+        while (true) {
+            params.put("pageNo", page + "");
+            HikCameraResult result = request("/api/resource/v1/cameras", params, HikCameraResult.class);
+            if (result == null || !result.isSuccess()) {
+                log.error("获取摄像机信息失败: {}", result == null ? "空响应" : result.getCode() + " - " + result.getMsg());
+                break;
             }
-        }).start();
-
-        //删除不存在的摄像机
-        ZaSysDevice dc = new ZaSysDevice();
-        dc.setNet(GATE_WAY_NET_CODE);
-        List<ZaSysDevice> list = deviceService.selectZaSysDeviceList(dc);
-        for (ZaSysDevice camera : list) {
-            if (!cameraIds.contains(camera.getCode())) {
-                MsgProcessContext.addMsg(
-                        MessageBuilder.buildDevice(
-                                camera, MessageConstants.MSG_TYPE_DEVICE_DEL, "海康平台主动同步"
-                        )
-                );
+            listed = true;
+            if (result.getData() == null || result.getData().getList() == null || result.getData().getList().length == 0) {
+                break;
+            }
+            for (HikCamera camera : result.getData().getList()) {
+                ZaSysDevice dc = addCamera(camera);
+                if (dc != null && dc.getCode() != null) {
+                    cameraIds.add(dc.getCode());
+                }
+            }
+            if (cameraIds.size() < result.getData().getTotal()) {
+                page++;
+            } else {
+                break;
             }
         }
-
-        //同步状态
+        if (!listed) {
+            throw new IllegalStateException("海康平台摄像机列表拉取失败，未删除本地设备");
+        }
+        ZaSysDevice query = new ZaSysDevice();
+        query.setNet(GATE_WAY_NET_CODE);
+        List<ZaSysDevice> list = deviceService.selectZaSysDeviceList(query);
+        for (ZaSysDevice camera : list) {
+            if (GATE_WAY_NET_CODE.equals(camera.getCode()) || cameraIds.contains(camera.getCode())) {
+                continue;
+            }
+            deviceService.deleteZaSysDeviceById(camera.getId());
+            report(MessageBuilder.buildDevice(camera, MessageConstants.MSG_TYPE_DEVICE_DEL, "海康平台主动同步"));
+        }
         syncCameraOnline();
+        return cameraIds.size();
     }
 
     /**
@@ -632,12 +607,16 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
             dc.setCode(camera.getCameraIndexCode());
             dc.setNet(GATE_WAY_NET_CODE);
             dc.setType(DeviceType.CAMERA);
-            dc.setOnline("1");
             dc.setWireless("0");
             dc.setName(camera.getCameraName());
             dc.setPfCode(PLATFORM_NAME);
             dc.setIp(null);
-            dc.setOnline((camera.getStatus() != null && !camera.getStatus().equalsIgnoreCase("1")) ? "0" : "1");
+            // 资源接口 status：0 未知，1 在线，2 离线。未知先不写，交给在线状态接口。
+            if ("1".equals(camera.getStatus())) {
+                dc.setOnline("1");
+            } else if ("2".equals(camera.getStatus())) {
+                dc.setOnline("0");
+            }
             dc.setRemark(JSONObject.toJSONString(camera));
             deviceService.insertZaSysDevice(dc);
         }

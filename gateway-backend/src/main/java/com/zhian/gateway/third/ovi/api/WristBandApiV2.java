@@ -57,7 +57,7 @@ public class WristBandApiV2 {
                 bandData.setData(JSON.parseObject(dataStr, BandDataV2.Data.class));
             }
 
-            bandHandler.processMsg(bandData);
+            bandHandler.handle(bandData);
         }).whenComplete((r, e) -> {
             if (e != null) {
                 log.error("手环数据消费发生异常:", e);

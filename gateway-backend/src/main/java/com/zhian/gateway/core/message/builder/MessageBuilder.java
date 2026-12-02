@@ -4,11 +4,10 @@ import cn.hutool.core.util.StrUtil;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.utils.uuid.SnowflakeIdWorker;
 import com.zhian.gateway.consts.MessageConstants;
-import com.zhian.gateway.core.message.*;
+import com.zhian.gateway.core.message.bo.*;
 import com.zhian.gateway.sys.domain.ZaAlarmType;
 import com.zhian.gateway.sys.domain.ZaMonitorType;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.third.common.constants.MsgConstants;
 import com.zhian.gateway.third.vo.ControlVo;
 
 import java.util.Collections;
@@ -76,6 +75,11 @@ public class MessageBuilder {
         AlarmPayload payload = new AlarmPayload();
 
         payload.setTimestamp(System.currentTimeMillis());
+        if (alarm == null) {
+            alarm = new ZaAlarmType();
+            alarm.setCode("unknown");
+            alarm.setName(StrUtil.blankToDefault(desc, "未知告警"));
+        }
         payload.setType(alarm.getType());
         payload.setCode(alarm.getCode());
         payload.setName(alarm.getName());
@@ -115,6 +119,23 @@ public class MessageBuilder {
         payload.setTimestamp(message.getTimestamp());
         message.setPayload(payload);
 
+        return message;
+    }
+
+    /**
+     * 业务记录。{@code data} 放种类相关字段，信封类型固定为 business。
+     */
+    public static Message buildBusiness(
+            ZaSysDevice device, String code, String name, String picUrl, java.util.Map<String, Object> data
+    ) {
+        Message message = buildBasic(device, MessageConstants.MSG_TYPE_BUSINESS);
+        BusinessPayload payload = new BusinessPayload();
+        payload.setCode(code);
+        payload.setName(name);
+        payload.setPicUrl(picUrl);
+        payload.setData(data);
+        payload.setTimestamp(message.getTimestamp());
+        message.setPayload(payload);
         return message;
     }
 

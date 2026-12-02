@@ -15,7 +15,7 @@ import com.zhian.gateway.sys.domain.ZaSysPlatform;
 import com.zhian.gateway.sys.service.IZaPlatformLogService;
 import com.zhian.gateway.sys.service.IZaSysMessageService;
 import com.zhian.gateway.sys.service.IZaSysPlatformService;
-import com.zhian.gateway.third.ThirdApplicationRunner;
+import com.zhian.gateway.core.plugin.ThirdApplicationRunner;
 import io.swagger.annotations.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;

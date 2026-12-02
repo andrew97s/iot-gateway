@@ -8,20 +8,19 @@ import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.exception.ServiceException;
 import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.common.utils.spring.SpringUtils;
-import com.zhian.gateway.core.message.MsgProcessContext;
-import com.zhian.gateway.core.message.TelemetryPayload;
+import com.zhian.gateway.core.message.bo.MsgProcessContext;
+import com.zhian.gateway.core.message.bo.TelemetryPayload;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
 import com.zhian.gateway.sys.domain.*;
 import com.zhian.gateway.sys.service.TypeMappingService;
 import com.zhian.gateway.sys.utils.MessageUtil;
 import com.zhian.gateway.third.common.BasePlatformHandler;
-import com.zhian.gateway.third.common.bo.SyncDevice;
+import com.zhian.gateway.core.presence.bo.SyncDevice;
 import com.zhian.gateway.third.common.constants.DeviceType;
-import com.zhian.gateway.third.common.util.DeviceUtil;
+import com.zhian.gateway.core.presence.util.DeviceUtil;
 import com.zhian.gateway.third.jadebird.util.JBV3ApiUtil;
 import com.zhian.gateway.third.jadebird.vo.*;
 import com.zhian.gateway.third.vo.ControlVo;
-import com.zhian.gateway.third.vo.MqMessage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -75,13 +74,8 @@ public class JadebirdCloudV3Handler extends BasePlatformHandler {
     }
 
     @Override
-    public String getPlatform() {
+    public String getCode() {
         return PLATFORM_NAME;
-    }
-
-    @Override
-    public String getProtocol() {
-        return PROTOCOL_NAME;
     }
 
     /**
@@ -121,7 +115,7 @@ public class JadebirdCloudV3Handler extends BasePlatformHandler {
      * @return
      */
     @Override
-    public void doProcessMsg(Object msgObj) {
+    public void doHandle(Object msgObj) {
         JadeBirdMsgV3 monitorMsg = (msgObj instanceof JadeBirdMsgV3) ?
                 (JadeBirdMsgV3) msgObj : JSONObject.parseObject(msgObj.toString(), JadeBirdMsgV3.class);
         JaderBirdFacilityV3 mf = monitorMsg.getFacility();
@@ -170,78 +164,59 @@ public class JadebirdCloudV3Handler extends BasePlatformHandler {
         if (fsn.contains("通道") || fsn.contains("线路")) {
             fsn = fsn.substring(0, fsn.lastIndexOf(' ')).trim();
         }
+        if (device == null) {
+            log.warn("青鸟V3未解析到设备, addr={}", mf.getAddr());
+            return;
+        }
         MessageUtil.setDevice(device);
         MsgProcessContext.getProcessInfo().setDevice(device);
-        Map<String, String> dictModelMap = jbv3ApiUtil.getDict(JBV3ApiUtil.DictionaryType.FACILITY_MODEL.getValue(), 3);
-        MqMessage.Facility facility = new MqMessage.Facility();
-        facility.setCode(fsn);
-        facility.setInOnline(true);
-        facility.setWireless(true);
-        facility.setName(device.getName());
-        facility.setNet(mf.getTelecomAddr());
-        facility.setChn(chn);
-        facility.setModel(dictModelMap.get(mf.getModelCode() + ""));
-        facility.setType(mf.getTypeCode() + "");
-        // 电量、信号、温度
+        if (device.getId() != null) {
+            devicePresenceService.communication(device, "收到青鸟V3上报");
+        }
         List<TelemetryPayload.Telemetry> telemetries = new ArrayList<>();
         if (StringUtils.isNotEmpty(mf.getMeter())) {
             Map<String, String> dictMeterUnitMap = jbv3ApiUtil.getDict(
                     JBV3ApiUtil.DictionaryType.METER_UNIT.getValue(), 2
             );
-            //传感器类型
-            mf.getMeter().forEach(v -> {
-                v.setMeterUnitName(dictMeterUnitMap.get(v.getMeterUnitCode() + ""));
-                if (v.getSensorCode() == 10) {
-                    //电量
-                    facility.setVoltage(v.getMeterValue().intValue());
-                } else if (v.getSensorCode() == 1) {
-                    //温度
-                    facility.setTemperature(v.getMeterValue().intValue());
-                } else if (v.getSensorCode() == 11) {
-                    //信号
-                    facility.setRssi(v.getMeterValue().intValue());
+            for (MeterV3 v : mf.getMeter()) {
+                if (v.getMeterValue() == null) {
+                    continue;
                 }
+                v.setMeterUnitName(dictMeterUnitMap.get(v.getMeterUnitCode() + ""));
                 String value = v.getMeterValue().toString();
+                try {
+                    if (v.getSensorCode() != null && v.getSensorCode() == 10) {
+                        telemetries.add(telemetryItem("battery", "电池电量", value, "%"));
+                    } else if (v.getSensorCode() != null && v.getSensorCode() == 1) {
+                        telemetries.add(telemetryItem("temperature", "温度", value, "℃"));
+                    } else if (v.getSensorCode() != null && v.getSensorCode() == 11) {
+                        telemetries.add(telemetryItem("rssi", "信号强度", value, "dBm"));
+                    } else {
+                        String desc = "";
+                        if (v.getSensorCode() != null && cache.getCacheMap("jbf_v3_dict:sensor") != null
+                                && cache.getCacheMap("jbf_v3_dict:sensor").get(v.getSensorCode() + "") != null) {
+                            desc = cache.getCacheMap("jbf_v3_dict:sensor").get(v.getSensorCode() + "").toString();
+                        }
 
-                TelemetryPayload.Telemetry battery = MessageBuilder.builderTelemetry(
-                        fetchMonitorType("battery"),value, "电池电量"
-                );
-                TelemetryPayload.Telemetry rssi = MessageBuilder.builderTelemetry(
-                        fetchMonitorType("rssi"), value, "信号强度"
-                );
-                TelemetryPayload.Telemetry temperature = MessageBuilder.builderTelemetry(
-                        fetchMonitorType("temperature"), value, "温度"
-                );
-                telemetries.addAll(Arrays.asList(battery, rssi, temperature));
-            });
+                        telemetries.add(telemetryItem(v.getMeterUnitCode() + "", desc, value, v.getMeterUnitName()));
+                    }
+                } catch (IllegalArgumentException ex) {
+                    log.warn("青鸟V3监测项未注册, 已跳过: {}", ex.getMessage());
+                }
+            }
         }
 
-        // 业务监测数据
         String currentValue = "";
-        if (Objects.nonNull(monitorMsg.getFacility()) && CollUtil.isNotEmpty(monitorMsg.getFacility().getMeter())) {
-
-            for (MeterV3 meter : monitorMsg.getFacility().getMeter()) {
-                // 监测名称
-                String desc = "";
-                if (meter.getSensorCode() != null) {
-                    desc = cache.getCacheMap("jbf_v3_dict:sensor").get(meter.getSensorCode() + "").toString();
+        if (CollUtil.isNotEmpty(mf.getMeter())) {
+            for (MeterV3 meter : mf.getMeter()) {
+                if (meter.getSensorCode() != null && (meter.getSensorCode() == 3 || meter.getSensorCode() == 4)
+                        && meter.getMeterValue() != null) {
+                    currentValue = meter.getMeterValue() + " " + StrUtil.nullToEmpty(meter.getMeterUnitName());
                 }
-
-                // 监测数据
-                TelemetryPayload.Telemetry telemetry = MessageBuilder.builderTelemetry(
-                        fetchMonitorType(meter.getMeterUnitCode() + ""), meter.getMeterValue().toString(), desc
-                );
-
-                if (meter.getSensorCode() == 3 || meter.getSensorCode() == 4) {
-                    currentValue = meter.getMeterValue() + " " + meter.getMeterUnitName();
-                }
-
-                telemetries.add(telemetry);
             }
-
-            if (!telemetries.isEmpty()) {
-                MsgProcessContext.addMsg(MessageBuilder.buildTelemetry(device, telemetries));
-            }
+        }
+        if (!telemetries.isEmpty()) {
+            MsgProcessContext.addMsg(MessageBuilder.buildTelemetry(device, telemetries));
         }
 
         // 事件
@@ -259,7 +234,7 @@ public class JadebirdCloudV3Handler extends BasePlatformHandler {
                     desc += "(" + currentValue + ")";
                 }
 
-                collectAlarm(device, "", alarmCode, desc);
+                reportAlarm(device, alarmCode, desc, "");
             }
         }
     }
@@ -332,7 +307,7 @@ public class JadebirdCloudV3Handler extends BasePlatformHandler {
         if (componentDevice == null) {
             // 解析设备类型
             TypeMappingService typeMapping = SpringUtils.getBean(TypeMappingService.class);
-            Optional<ZaDeviceType> mfType = typeMapping.resolveDeviceType(getPlatform(), mf.getTypeCode() + "");
+            Optional<ZaDeviceType> mfType = typeMapping.resolveDeviceType(getCode(), mf.getTypeCode() + "");
             String typeCode = "currencyComponent";
             if (mfType.isPresent()) {
                 typeCode = mfType.get().getCode();

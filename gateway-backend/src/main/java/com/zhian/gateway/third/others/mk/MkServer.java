@@ -88,7 +88,7 @@ public class MkServer {
                                     reply(ctx, mkMsg);
                                     bindChannel(ctx, mkMsg);
                                     CompletableFuture.runAsync(
-                                            () -> handler.processMsg(mkMsg)
+                                            () -> handler.handle(mkMsg)
                                     ).exceptionally(e -> {
                                         log.error("处理铭控消息失败,msg:{}", e.getMessage());
                                         return null;

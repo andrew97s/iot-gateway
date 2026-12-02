@@ -1,19 +1,18 @@
 package com.zhian.gateway.third.jadebird;
 
 import cn.hutool.core.thread.ThreadUtil;
-import cn.hutool.core.util.StrUtil;
 import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONArray;
 import com.alibaba.fastjson2.JSONObject;
 import com.zhian.gateway.common.core.domain.R;
-import com.zhian.gateway.core.message.Message;
-import com.zhian.gateway.core.message.MsgProcessContext;
+import com.zhian.gateway.core.message.bo.Message;
+import com.zhian.gateway.core.message.bo.MsgProcessContext;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysPlatform;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
 import com.zhian.gateway.sys.utils.MessageUtil;
 import com.zhian.gateway.third.common.BasePlatformHandler;
-import com.zhian.gateway.third.common.bo.ProcessInfo;
+import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
 import com.zhian.gateway.third.jadebird.util.JBApiUtil;
 import com.zhian.gateway.third.jadebird.util.JbProtocolParser;
 import com.zhian.gateway.third.jadebird.vo.Facility;
@@ -24,7 +23,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.*;
-import java.util.concurrent.CompletableFuture;
 
 /**
  * 青鸟云平台对接处理器，通过HTTP接口接收消息 TODO
@@ -43,23 +41,21 @@ public class JadebirdCloudHandler extends BasePlatformHandler {
         super.start(zaSysPlatform);
         JB_API = new JBApiUtil(zaSysPlatform);
         log.info("等待青鸟云平台推送过来的数据");
-        // 尝试同步平台设备 TODO 同步设备状态
-        CompletableFuture.runAsync(() -> syncAllIfNeeded(zaSysPlatform, 1)).exceptionally(e -> {
-            e.printStackTrace();
-            return null;
-        });
         return true;
     }
 
-
     @Override
-    public String getPlatform() {
-        return PLATFORM_NAME;
+    public DeviceSyncInfo syncDevice() {
+        if (!isAlive()) {
+            return DeviceSyncInfo.fail("插件未运行");
+        }
+        return openSync("青鸟云设备同步", () -> DeviceSyncInfo.success(syncAllIfNeeded(platform, 1)));
     }
 
+
     @Override
-    public String getProtocol() {
-        return PROTOCOL_NAME;
+    public String getCode() {
+        return PLATFORM_NAME;
     }
 
     /**
@@ -102,9 +98,9 @@ public class JadebirdCloudHandler extends BasePlatformHandler {
      * @return
      */
     @Override
-    public void doProcessMsg(Object msgObj) {
+    public void doHandle(Object msgObj) {
         MonitorMsg monitorMsg = JSONObject.parseObject(msgObj.toString(), MonitorMsg.class);
-        ZaSysDevice sysDevice = JbProtocolParser.requireDevice(monitorMsg.getFacility(), getPlatform());
+        ZaSysDevice sysDevice = JbProtocolParser.requireDevice(monitorMsg.getFacility(), getCode());
 
         if (sysDevice == null) {
             log.error("处理青鸟云设备失败,注册设备失败!");
@@ -120,24 +116,20 @@ public class JadebirdCloudHandler extends BasePlatformHandler {
         MsgProcessContext.addMsg(msgList);
     }
 
-    private void syncAllIfNeeded(ZaSysPlatform platform, int currentPage) {
-        if (!StrUtil.equals(platform.getConfigStr("syncAllDevice", "false") , "true")) {
-            log.info("不需要同步青鸟云设备信息!");
-            return;
-        }
-
+    private int syncAllIfNeeded(ZaSysPlatform platform, int currentPage) {
         HashMap<String, Object> params = new HashMap<>();
         params.put("pageNum", currentPage);
         params.put("pageSize", 400);
         JSONObject result = JB_API.get(JBApiUtil.AuthType.TOKEN, "/api/facilities/list", params);
 
-        if (result != null && result.getInteger("code") == 1) {
-            // 分页参数
+        if (result != null && Integer.valueOf(1).equals(result.getInteger("code"))) {
             Integer pageNum = result.getInteger("pageNum");
             Integer pageSize = result.getInteger("pageSize");
             Integer total = result.getInteger("total");
 
             JSONArray data = result.getJSONArray("data");
+            int count = data == null ? 0 : data.size();
+            if (data != null) {
             for (int i = 0; i < data.size(); i++) {
                 JSONObject item = data.getJSONObject(i);
                 // 提取设备信息
@@ -160,19 +152,20 @@ public class JadebirdCloudHandler extends BasePlatformHandler {
                 facility.setAnalogType(item.getString("analogType"));
                 // 同步设备
                 this.manualSyncDevice(
-                        ()-> JbProtocolParser.requireDevice(facility, getPlatform()) ,
+                        ()-> JbProtocolParser.requireDevice(facility, getCode()) ,
                         JSON.toJSONString(facility)
                 );
             }
+            }
 
-            // 判断是否为最有一页, 递归执行下一页
-            if (pageNum * pageSize < total) {
+            if (pageNum != null && pageSize != null && total != null && (long) pageNum * pageSize < total) {
                 log.info("尝试同步下一页数据(当前页:{},总共:{}条数据)", pageNum, total);
                 ThreadUtil.sleep(1000);
-                syncAllIfNeeded(platform, ++currentPage);
+                count += syncAllIfNeeded(platform, ++currentPage);
             }
-        } else {
-            log.error("请求青鸟云设备列表失败:{}", result != null ? result.getString("message") : "响应结果为空");
+            return count;
         }
+        log.error("请求青鸟云设备列表失败:{}", result != null ? result.getString("message") : "响应结果为空");
+        return 0;
     }
 }

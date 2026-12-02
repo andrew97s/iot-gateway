@@ -1,6 +1,5 @@
 package com.zhian.gateway.third.video.jinzhi.util;
 
-import cn.hutool.core.date.DateUtil;
 import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.thread.ThreadUtil;
 import cn.hutool.core.util.IdUtil;
@@ -15,17 +14,15 @@ import com.zhian.gateway.common.utils.DateUtils;
 import com.zhian.gateway.common.utils.spring.SpringUtils;
 import com.zhian.gateway.consts.DeviceTypeEnum;
 import com.zhian.gateway.consts.MessageConstants;
-import com.zhian.gateway.core.message.MsgProcessContext;
+import com.zhian.gateway.core.message.bo.MsgProcessContext;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
-import com.zhian.gateway.sys.domain.ZaAlarmType;
+import com.zhian.gateway.core.presence.DevicePresenceService;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysPlatform;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
-import com.zhian.gateway.sys.service.TypeMappingService;
-import com.zhian.gateway.third.common.bo.SyncDevice;
+import com.zhian.gateway.core.presence.bo.SyncDevice;
 import com.zhian.gateway.third.common.constants.DeviceType;
-import com.zhian.gateway.third.common.util.DeviceUtil;
-import com.zhian.gateway.third.dahua.vo.DahuaAlarmVo;
+import com.zhian.gateway.core.presence.util.DeviceUtil;
 import com.zhian.gateway.third.video.jinzhi.JinZhiHandler;
 import com.zhian.gateway.third.video.jinzhi.JinzhiConst;
 import com.zhian.gateway.third.video.jinzhi.JinzhiWebSocket;
@@ -35,7 +32,6 @@ import com.zhian.gateway.third.video.jinzhi.vo.JinzhiWsReq;
 import com.zhian.gateway.third.video.jinzhi.vo.JinzhiWsResp;
 import com.zhian.gateway.third.video.vo.JinZhiGbDevice;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.web.client.RestTemplate;
 
 import javax.imageio.ImageIO;
 import javax.websocket.Session;
@@ -80,8 +76,6 @@ public class JzMsgUtil {
         String message = msg.getMessage();
 
         JinzhiWsReq req = JSON.parseObject(message, JinzhiWsReq.class);
-
-        MsgProcessContext.start(message, platform);
 
         switch (req.getAction()) {
             case "GetDynKeyReq":
@@ -318,7 +312,7 @@ public class JzMsgUtil {
 
             event.remove("pics");
 
-            SpringUtils.getBean(JinZhiHandler.class).collectAlarm(zaSysDevice, alarmImg, eventType);
+            SpringUtils.getBean(JinZhiHandler.class).reportAlarm(zaSysDevice,eventType, "", alarmImg);
         }
     }
 
@@ -367,7 +361,7 @@ public class JzMsgUtil {
 
         String alarmCode = param.getString("alarmType");
 
-        SpringUtils.getBean(JinZhiHandler.class).collectAlarm(zaSysDevice, alarmImg, alarmCode);
+        SpringUtils.getBean(JinZhiHandler.class).reportAlarm(zaSysDevice,alarmCode, "", alarmImg);
     }
 
     /**
@@ -404,7 +398,7 @@ public class JzMsgUtil {
         }
 
         //  告警类型
-        SpringUtils.getBean(JinZhiHandler.class).collectAlarm(zaSysDevice, alarmImg, eventType);
+        SpringUtils.getBean(JinZhiHandler.class).reportAlarm(zaSysDevice, eventType, "alarmImg", alarmImg);
     }
 
     /**
@@ -498,45 +492,12 @@ public class JzMsgUtil {
      * @param status the status
      */
     public static void checkCameraStatus(ZaSysDevice camera, String status) {
-        boolean reportOnline = "online".equalsIgnoreCase(status);
-        // 默认状态为在线状态
-        if (StrUtil.isEmpty(camera.getOnline())) {
-            camera.setOnline("1");
-        }
-        boolean currentOnline = "1".equalsIgnoreCase(camera.getOnline());
-
-        if (reportOnline) {
-            if (!currentOnline) {
-                camera.setOnline("1");
-                deviceService.updateZaSysDevice(camera);
-                MsgProcessContext.addMsg(
-                        MessageBuilder.buildDeviceState(camera, "1", "设备状态消息发现设备在线")
-                );
-            } else if (new Random().nextInt(5) < 2) {
-                MsgProcessContext.addMsg(
-                        MessageBuilder.buildDeviceState(camera, "1", "设备状态消息发现设备在线")
-                );
-            }
-            return;
-        }
-
-        // 上报离线
-        if (currentOnline) {
-            camera.setOnline("0");
-            deviceService.updateZaSysDevice(camera);
-            log.info("十分钟之后执行设备({})离线告警推送!", camera.getCode());
-            MsgProcessContext.addMsg(
-                    MessageBuilder.buildDeviceState(camera, "0", "设备状态消息发现设备离线")
-            );
-//            DelayTaskUtil.submit(
-//                    camera.getCode(),
-//                    () -> {
-//                        videoHelper.pushState(camera, AlarmType.OFFLINE);
-//                        log.info("十分钟之前发现设备({})离线告警,执行推送!", camera.getCode());
-//                    }
-//            );
-        } else if (new Random().nextInt(5) < 2) {
-//            videoHelper.pushState(camera, AlarmType.OFFLINE);
+        DevicePresenceService presence =
+                SpringUtils.getBean(DevicePresenceService.class);
+        if ("online".equalsIgnoreCase(status)) {
+            presence.explicitOnline(camera, "设备状态消息发现设备在线");
+        } else {
+            presence.explicitOffline(camera, "设备状态消息发现设备离线");
         }
     }
 

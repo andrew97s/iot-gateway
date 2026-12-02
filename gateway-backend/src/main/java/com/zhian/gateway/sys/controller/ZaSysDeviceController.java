@@ -4,6 +4,7 @@ import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONArray;
 import com.alibaba.fastjson2.JSONObject;
 import com.zhian.gateway.common.annotation.Log;
+import com.zhian.gateway.common.constant.Constants;
 import com.zhian.gateway.common.core.controller.BaseController;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.constant.HttpStatus;
@@ -16,7 +17,7 @@ import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.common.utils.poi.ExcelUtil;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.github.pagehelper.PageHelper;
-import com.zhian.gateway.presence.DevicePresenceService;
+import com.zhian.gateway.core.presence.DevicePresenceService;
 import com.zhian.gateway.sys.domain.ZaAlarmType;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysMessage;
@@ -171,6 +172,7 @@ public class ZaSysDeviceController extends BaseController
         if (list == null || list.isEmpty()) {
             return;
         }
+        // 启用的上级
         int total = 0;
         try {
             Long cnt = upstreamMapper.selectCount(Wrappers.lambdaQuery(ZaSysUpstream.class)
@@ -178,6 +180,7 @@ public class ZaSysDeviceController extends BaseController
             total = cnt == null ? 0 : cnt.intValue();
         } catch (Exception ignored) {
         }
+        // 设备IDS
         List<Long> ids = new ArrayList<>();
         for (ZaSysDevice d : list) {
             if (d.getId() != null) {
@@ -556,19 +559,19 @@ public class ZaSysDeviceController extends BaseController
         return success();
     }
 
-    private static Boolean flag(Object value) {
+    private static String flag(Object value) {
         if (value == null || "".equals(value)) {
             return null;
         }
         if (value instanceof Boolean) {
-            return (Boolean) value;
+            return (Boolean) value ? Constants.YES : Constants.NO;
         }
         String text = value.toString();
-        if ("1".equals(text) || "true".equalsIgnoreCase(text)) {
-            return Boolean.TRUE;
+        if ("true".equalsIgnoreCase(text)) {
+            return Constants.YES;
         }
-        if ("0".equals(text) || "false".equalsIgnoreCase(text)) {
-            return Boolean.FALSE;
+        if ("false".equalsIgnoreCase(text)) {
+            return Constants.NO;
         }
         return null;
     }

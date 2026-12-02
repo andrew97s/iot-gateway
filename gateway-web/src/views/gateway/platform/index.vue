@@ -104,6 +104,7 @@
               <el-button size="small" v-hasPermi="['sys:platform:edit']" @click="openConfig(row)">配置</el-button>
             </template>
             <template v-if="row.state === 'running'">
+              <el-button :loading="busy[row.instanceId + '-sync']" size="small" v-hasPermi="['sys:platform:edit']" @click="doSyncDevices(row)">同步设备</el-button>
               <el-button :loading="busy[row.instanceId]" plain size="small" type="danger" @click="doStop(row)">停止</el-button>
             </template>
             <template v-else-if="row.state === 'abnormal'">
@@ -309,6 +310,7 @@ import {
   updatePluginConfig,
   startPluginInstance,
   stopPluginInstance,
+  syncPluginDevices,
   restartPluginInstance,
   uninstallPluginInstance,
   testPluginConnection,
@@ -609,6 +611,25 @@ async function submitPackage() {
     types.value = (await listPluginTypes()).data || []
   } finally {
     pkgLoading.value = false
+  }
+}
+
+async function doSyncDevices(row) {
+  const key = row.instanceId + '-sync'
+  try {
+    await proxy.$modal.confirm(`从「${row.name}」拉取设备档案？启动插件时不会自动全量同步。`)
+    setBusy(key, true)
+    const res = await syncPluginDevices(row.instanceId)
+    const info = res.data || {}
+    if (info.success === false) {
+      proxy.$modal.msgError(info.msg || '同步失败')
+    } else {
+      proxy.$modal.msgSuccess(info.msg && info.msg !== 'OK' ? info.msg : `已同步 ${info.syncCount || 0} 台设备`)
+    }
+  } catch (e) {
+    /* cancel or error shown */
+  } finally {
+    setBusy(key, false)
   }
 }
 

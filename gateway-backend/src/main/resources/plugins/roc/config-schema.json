@@ -1,0 +1,4 @@
+[
+  {"code": "password", "name": "密码", "type": "text", "required": true,"defaultValue":"123456"},
+  {"code": "username", "name": "账号", "type": "text", "required": true,"defaultValue":"admin"},
+ ]

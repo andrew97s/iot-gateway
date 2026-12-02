@@ -6,16 +6,14 @@ import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.exception.base.BaseException;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysPlatform;
-import com.zhian.gateway.third.PluginHealthResult;
+import com.zhian.gateway.core.plugin.PluginHealthResult;
 import com.zhian.gateway.third.common.BasePlatformHandler;
-import com.zhian.gateway.third.common.bo.ProcessInfo;
-import com.zhian.gateway.third.common.bo.SyncDevice;
-import com.zhian.gateway.third.common.util.DeviceUtil;
+import com.zhian.gateway.core.presence.bo.SyncDevice;
+import com.zhian.gateway.core.presence.util.DeviceUtil;
 import com.zhian.gateway.third.utils.SerialPortUtil;
 import com.zhian.gateway.third.video.roc.RocHandler;
 import com.zhian.gateway.third.video.roc.event.RocFaceEvent;
 import com.zhian.gateway.third.vo.ControlVo;
-import com.zhian.gateway.third.vo.MqMessage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -95,7 +93,7 @@ public class RocV2Handler extends BasePlatformHandler<Object> {
                 .name("人脸识别模块V2(" + sn + ")")
                 .net(null)
                 .model("roc_v2")
-                .pfCode(getPlatform())
+                .pfCode(getCode())
                 .ip(platform.getIp())
                 .wireless("0")
                 .build();
@@ -103,13 +101,8 @@ public class RocV2Handler extends BasePlatformHandler<Object> {
     }
 
     @Override
-    public String getPlatform() {
+    public String getCode() {
         return PLATFORM_NAME;
-    }
-
-    @Override
-    public String getProtocol() {
-        return PROTOCOL_NAME;
     }
 
 
@@ -118,7 +111,7 @@ public class RocV2Handler extends BasePlatformHandler<Object> {
      *
      * @param msgObj the msg obj
      */
-    public void doProcessMsg(Object msgObj) {
+    public void doHandle(Object msgObj) {
         throw new UnsupportedOperationException("人脸识别模块V2暂不支持事件回调!");
     }
 

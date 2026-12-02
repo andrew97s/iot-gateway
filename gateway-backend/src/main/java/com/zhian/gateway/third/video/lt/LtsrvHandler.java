@@ -7,20 +7,18 @@ import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysError;
 import com.zhian.gateway.third.common.BasePlatformHandler;
-import com.zhian.gateway.third.common.bo.DeviceSyncInfo;
-import com.zhian.gateway.third.common.bo.SyncDevice;
+import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
+import com.zhian.gateway.core.presence.bo.SyncDevice;
 import com.zhian.gateway.third.common.constants.DeviceType;
-import com.zhian.gateway.third.common.util.DeviceUtil;
+import com.zhian.gateway.core.presence.util.DeviceUtil;
 import com.zhian.gateway.third.video.VideoHelper;
 import com.zhian.gateway.third.video.vo.ZaFacility;
 import com.zhian.gateway.third.video.vo.ZaGwatewayResult;
 import com.zhian.gateway.third.vo.ControlVo;
-import com.zhian.gateway.third.vo.MqMessage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -30,12 +28,16 @@ import java.util.concurrent.TimeUnit;
 @Slf4j
 public class LtsrvHandler extends BasePlatformHandler {
     public static final String PLATFORM_NAME = "ltsrv";
-    public static final String PROTOCOL_NAME = "lt";
     public static final String CACHE_MAP = "lt:";
-    private static Boolean running = false;
 
     @Autowired
     private VideoHelper videoHelper;
+
+    @Override
+    public DeviceSyncInfo syncDevice() {
+        cache.deleteObject(CACHE_MAP + "last");
+        return openSync("利通设备同步", this::syncDeviceStatus);
+    }
 
     @Override
     public DeviceSyncInfo syncDeviceStatus() {
@@ -60,12 +62,12 @@ public class LtsrvHandler extends BasePlatformHandler {
                 }
             }
         } catch (Exception e) {
-            e.printStackTrace();
+            log.error("同步利通视频网关失败", e);
             zaSysErrorService.log(ZaSysError.TYPE_API_ERROR, "视频网关对接失败", e.getMessage(), PLATFORM_NAME);
         }
         cache.setCacheObject(CACHE_MAP + "last", System.currentTimeMillis(), 1, TimeUnit.HOURS);
 
-        return DeviceSyncInfo.success(1);
+        return DeviceSyncInfo.success(syncCount);
     }
 
     /**
@@ -87,7 +89,7 @@ public class LtsrvHandler extends BasePlatformHandler {
                 .ip(gateway.getPropIp())
                 .net(gateway.getFacilityCode())
                 .typeCode(DeviceType.VAG)
-                .pfCode(getPlatform())
+                .pfCode(getCode())
                 .wireless("1")
                 .remark(rs.toJSONString())
                 .build();
@@ -96,8 +98,10 @@ public class LtsrvHandler extends BasePlatformHandler {
         //令牌
         String token = getToken(netDevice);
         if (token == null) {
+            markOffline(netDevice, "视频网关登录失败");
             return;
         }
+        markOnline(netDevice, "同步发现在线");
 
         //获取摄像机列表
         String api = "http://" + gateway.getPropIp() + ":" + gateway.getPropPort() + "/GetDeviceList";
@@ -121,7 +125,7 @@ public class LtsrvHandler extends BasePlatformHandler {
                             .ip(row.getString("ip"))
                             .net(gateway.getFacilityCode())
                             .typeCode(DeviceType.CAMERA)
-                            .pfCode(getPlatform())
+                            .pfCode(getCode())
                             .wireless("1")
                             .remark(row.toJSONString())
                             .build()
@@ -156,13 +160,8 @@ public class LtsrvHandler extends BasePlatformHandler {
     }
 
     @Override
-    public String getPlatform() {
+    public String getCode() {
         return PLATFORM_NAME;
-    }
-
-    @Override
-    public String getProtocol() {
-        return PROTOCOL_NAME;
     }
 
 
@@ -233,9 +232,9 @@ public class LtsrvHandler extends BasePlatformHandler {
      * @return
      */
     @Override
-    public void processMsg(Object msgObj) {
+    public void doHandle(Object msgObj) {
         if (!isAlive()) {
-            log.error("视频网关{}插件暂时停止", getPlatform());
+            log.error("视频网关{}插件暂时停止", getCode());
         } else {
             log.info("收到消息： {}", msgObj);
         }

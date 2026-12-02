@@ -1,6 +1,6 @@
 package com.zhian.gateway.sys.utils;
 
-import com.zhian.gateway.core.delivery.RetryPolicy;
+import com.zhian.gateway.core.message.sync.RetryPolicy;
 import com.zhian.gateway.sys.domain.ZaSysMessage;
 import org.junit.jupiter.api.Test;
 

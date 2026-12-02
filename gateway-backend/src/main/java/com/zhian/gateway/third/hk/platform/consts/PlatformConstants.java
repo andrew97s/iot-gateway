@@ -1,6 +1,6 @@
 package com.zhian.gateway.third.hk.platform.consts;
 
-import java.util.Collections;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -38,7 +38,7 @@ public interface PlatformConstants {
     /**
      * 人脸相关事件
      */
-    List<String> FACE_EVENTS = Collections.singletonList("131614,1644175361,1644171265");
+    List<String> FACE_EVENTS = Arrays.asList("131614", "1644175361", "1644171265");
 
     /**
      * 设备离线事件

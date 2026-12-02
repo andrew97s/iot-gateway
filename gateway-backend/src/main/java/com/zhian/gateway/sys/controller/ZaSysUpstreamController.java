@@ -8,10 +8,10 @@ import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.core.page.TableDataInfo;
 import com.zhian.gateway.common.enums.BusinessType;
 import com.zhian.gateway.common.utils.StringUtils;
-import com.zhian.gateway.core.delivery.MessageDeliveryService;
+import com.zhian.gateway.core.message.sync.MessageDeliveryService;
+import com.zhian.gateway.sys.service.impl.ZaUpstreamService;
 import com.zhian.gateway.sys.domain.ZaSysUpstream;
 import com.zhian.gateway.sys.mapper.ZaSysUpstreamMapper;
-import com.zhian.gateway.third.gw.MessageSyncHandler;
 import io.swagger.annotations.Api;
 import io.swagger.annotations.ApiOperation;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,7 +36,7 @@ public class ZaSysUpstreamController extends BaseController {
     private ZaSysUpstreamMapper mapper;
 
     @Autowired
-    private MessageSyncHandler messageSyncHandler;
+    private ZaUpstreamService upstreamService;
 
     @Autowired
     private MessageDeliveryService deliveryService;
@@ -67,7 +67,7 @@ public class ZaSysUpstreamController extends BaseController {
     @ApiOperation("上级平台运行时状态")
     @GetMapping("/status")
     public R runtimeStatus() {
-        return success(messageSyncHandler.upstreamRuntimeStatus());
+        return success(upstreamService.upstreamRuntimeStatus());
     }
 
     @ApiOperation("北向投递状态：待推送、待重试数量与重试策略")
@@ -96,7 +96,7 @@ public class ZaSysUpstreamController extends BaseController {
             entity.setStatus("1");
         }
         int rows = mapper.insert(entity);
-        messageSyncHandler.reloadUpstreams();
+        upstreamService.reloadUpstreams();
         return toAjax(rows);
     }
 
@@ -110,7 +110,7 @@ public class ZaSysUpstreamController extends BaseController {
         }
         entity.setUpdateTime(new Date());
         int rows = mapper.updateById(entity);
-        messageSyncHandler.reloadUpstreams();
+        upstreamService.reloadUpstreams();
         return toAjax(rows);
     }
 
@@ -120,7 +120,7 @@ public class ZaSysUpstreamController extends BaseController {
     @DeleteMapping("/{ids}")
     public R remove(@PathVariable Long[] ids) {
         int rows = mapper.deleteBatchIds(Arrays.asList(ids));
-        messageSyncHandler.reloadUpstreams();
+        upstreamService.reloadUpstreams();
         return toAjax(rows);
     }
 
@@ -128,7 +128,7 @@ public class ZaSysUpstreamController extends BaseController {
     @PreAuthorize("@ss.hasPermi('sys:upstream:edit')")
     @PostMapping("/test")
     public R test(@RequestBody ZaSysUpstream entity) {
-        MessageSyncHandler.UpstreamPushResult result = messageSyncHandler.testUpstream(entity);
+        ZaUpstreamService.UpstreamPushResult result = upstreamService.testUpstream(entity);
         return result.isSuccess()
                 ? success("连接成功：" + result.getTarget())
                 : error("连接失败：" + StringUtils.nvl(result.getError(), "未知错误"));

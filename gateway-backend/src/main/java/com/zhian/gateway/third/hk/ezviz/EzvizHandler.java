@@ -8,14 +8,12 @@ import com.alibaba.fastjson2.JSON;
 import com.zhian.gateway.common.constant.Constants;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.consts.DeviceTypeEnum;
-import com.zhian.gateway.framework.disruptor.DisruptorUtil;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysPlatform;
 import com.zhian.gateway.third.common.BasePlatformHandler;
-import com.zhian.gateway.third.common.bo.DeviceSyncInfo;
-import com.zhian.gateway.third.common.bo.ProcessInfo;
-import com.zhian.gateway.third.common.bo.SyncDevice;
-import com.zhian.gateway.third.common.util.DeviceUtil;
+import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
+import com.zhian.gateway.core.presence.bo.SyncDevice;
+import com.zhian.gateway.core.presence.util.DeviceUtil;
 import com.zhian.gateway.third.hk.ezviz.vo.*;
 import com.zhian.gateway.third.vo.ControlVo;
 import com.zhian.gateway.third.vo.MqMessage;
@@ -65,20 +63,23 @@ public class EzvizHandler extends BasePlatformHandler<WebhookReq> {
             return false;
         }
 
-        // 尝试全量同步设备信息
-        DisruptorUtil.push(()->{
-            fetchAllDevice(0);
-        });
-
-        running = true;
-
+        super.start(platform);
         return true;
     }
 
     @Override
+    public DeviceSyncInfo syncDevice() {
+        if (!isAlive()) {
+            return DeviceSyncInfo.fail("插件未运行");
+        }
+        return openSync("萤石设备同步", () -> DeviceSyncInfo.success(fetchAllDevice(0)));
+    }
+
+    @Override
     public DeviceSyncInfo syncDeviceStatus() {
-        fetchAllDevice(0);
-        return DeviceSyncInfo.success(1);
+        DeviceSyncInfo info = DeviceSyncInfo.success(0);
+        info.setMsg("上下线由萤石回调上报");
+        return info;
     }
 
     @Override
@@ -88,12 +89,7 @@ public class EzvizHandler extends BasePlatformHandler<WebhookReq> {
     }
 
     @Override
-    public String getPlatform() {
-        return "ezviz";
-    }
-
-    @Override
-    public String getProtocol() {
+    public String getCode() {
         return "ezviz";
     }
 
@@ -128,7 +124,7 @@ public class EzvizHandler extends BasePlatformHandler<WebhookReq> {
     }
 
     @Override
-    public void doProcessMsg(WebhookReq req) {
+    public void doHandle(WebhookReq req) {
         // 消息类型
         String type = req.getHeader().getType();
         ZaSysDevice device = null;
@@ -150,9 +146,8 @@ public class EzvizHandler extends BasePlatformHandler<WebhookReq> {
                                 .code(alarmBody.getDevSerial())
                                 .name(alarmBody.getChannelName())
                                 .typeCode(DeviceTypeEnum.ICFD.getCode())
-                                .pfCode(getPlatform())
+                                .pfCode(getCode())
                                 .build()
-                        , this
                 );
                 // 解析告警图片
                 List<AlarmBody.Picture> picList = alarmBody.getPictureList();
@@ -163,7 +158,7 @@ public class EzvizHandler extends BasePlatformHandler<WebhookReq> {
                             .collect(Collectors.joining(","));
                 }
                 // 推送告警消息
-                msg = genAlarm(device, alarmBody.getAlarmType(), imageUrl, JSON.toJSONString(req));
+                reportAlarm(device, alarmBody.getAlarmType(), alarmBody.getAlarmType(), imageUrl);
                 break;
             // 设备在离线
             case MSG_TYPE_ONLINE:
@@ -176,20 +171,17 @@ public class EzvizHandler extends BasePlatformHandler<WebhookReq> {
                                 .name(onlineBody.getDeviceName())
                                 .model(onlineBody.getDevType())
                                 .ip(onlineBody.getNatIp())
-                                .pfCode(getPlatform())
+                                .pfCode(getCode())
                                 .typeCode(DeviceTypeEnum.ICFD.getCode())
                                 .wireless(Constants.YES)
-                                .build(), this
+                                .build()
                 );
                 break;
         }
 
-        ProcessInfo.newInstance(
-                device , JSON.toJSONString(req) ,msgType , Collections.singletonList(msg)
-        );
     }
 
-    private void fetchAllDevice(Integer currentPage) {
+    private int fetchAllDevice(Integer currentPage) {
         // 分页查询设备信息&同步
         FetchDeviceReq req = new FetchDeviceReq();
         req.setPageStart(currentPage);
@@ -204,31 +196,32 @@ public class EzvizHandler extends BasePlatformHandler<WebhookReq> {
             FetchDeviceResp.PageData pageData = resp.getPage();
             List<FetchDeviceResp.DeviceData> deviceData = resp.getData();
             log.info(" 查询萤石云设备第 {} 页,返回 {} 条设备数据!", currentPage, deviceData.size());
-            // 依次遍历&同步设备信息
+            int count = deviceData.size();
             for (FetchDeviceResp.DeviceData device : deviceData) {
                 DeviceUtil.syncDevice(
                         SyncDevice.builder()
                                 .code(device.getDeviceSerial())
                                 .name(device.getDeviceName())
                                 .ip(device.getNetAddress())
-                                .pfCode(getPlatform())
+                                .pfCode(getCode())
                                 .wireless(Constants.YES)
                                 .typeCode(DeviceTypeEnum.ICFD.getCode())
                                 .model(device.getDeviceType())
                                 .online(device.getStatus() + "")
                                 .remark(JSON.toJSONString(device))
-                                .build() , this
+                                .build()
                 );
             }
             // 当前页不是尾页 - 递归执行
-            if (pageData.getPage() * pageData.getSize() < pageData.getTotal() && currentPage <= 100) {
-                fetchAllDevice(req.getPageStart() + 1);
+            if (pageData != null && pageData.getPage() * pageData.getSize() < pageData.getTotal() && currentPage <= 100) {
+                count += fetchAllDevice(req.getPageStart() + 1);
             }
-        } else if (!resp.isSuccess()) {
-            log.error("查询萤石云设备列表(第 {} 页)失败,msg:{}", currentPage, resp.getMsg());
-            return;
+            return count;
         }
-        log.info(" 查询萤石云设备第 {} 页,返回数据为空!", currentPage);
+        if (resp == null || !resp.isSuccess()) {
+            log.error("查询萤石云设备列表(第 {} 页)失败,msg:{}", currentPage, resp == null ? "空响应" : resp.getMsg());
+        }
+        return 0;
     }
 
 

@@ -1,29 +1,24 @@
 package com.zhian.gateway.third.video.roc;
 
 import cn.hutool.crypto.digest.DigestUtil;
-import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONArray;
 import com.alibaba.fastjson2.JSONObject;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.consts.MessageConstants;
-import com.zhian.gateway.core.message.MsgProcessContext;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysError;
 import com.zhian.gateway.sys.domain.ZaSysPlatform;
-import com.zhian.gateway.third.PluginHealthResult;
+import com.zhian.gateway.core.plugin.PluginHealthResult;
 import com.zhian.gateway.third.common.BasePlatformHandler;
-import com.zhian.gateway.third.common.bo.DeviceSyncInfo;
-import com.zhian.gateway.third.common.bo.ProcessInfo;
-import com.zhian.gateway.third.common.constants.MsgConstants;
+import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
 import com.zhian.gateway.third.video.roc.common.RocConstants;
 import com.zhian.gateway.third.video.roc.common.RocContext;
 import com.zhian.gateway.third.video.roc.common.RocMsg;
 import com.zhian.gateway.third.video.roc.event.RocFaceEvent;
 import com.zhian.gateway.third.video.roc.ws.RocWebSocketEndpoint;
 import com.zhian.gateway.third.vo.ControlVo;
-import com.zhian.gateway.third.vo.MqMessage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -99,7 +94,7 @@ public class RocHandler extends BasePlatformHandler {
             return;
         }
 
-        ZaSysDevice sysDevice = deviceService.selectByCode(RocContext.getInstance().getSerialNum(), getPlatform());
+        ZaSysDevice sysDevice = deviceService.selectByCode(RocContext.getInstance().getSerialNum(), getCode());
         if (sysDevice == null) {
             sysDevice = new ZaSysDevice();
             sysDevice.setType(PLATFORM_NAME);
@@ -112,29 +107,19 @@ public class RocHandler extends BasePlatformHandler {
             sysDevice.setWireless("0");
             deviceService.insertZaSysDevice(sysDevice);
 
-            MsgProcessContext.addMsg(
-                    MessageBuilder.buildDevice(sysDevice , MessageConstants.MSG_TYPE_DEVICE_ADD , "扫描发现")
-            );
-        } else if (!sysDevice.getIp().equalsIgnoreCase(zaSysPlatform.getIp())) {
+            report(MessageBuilder.buildDevice(sysDevice, MessageConstants.MSG_TYPE_DEVICE_ADD, "扫描发现"));
+        } else if (zaSysPlatform.getIp() != null && !zaSysPlatform.getIp().equalsIgnoreCase(sysDevice.getIp())) {
             sysDevice.setIp(zaSysPlatform.getIp());
             deviceService.updateZaSysDevice(sysDevice);
-
-            MsgProcessContext.addMsg(
-                    MessageBuilder.buildDevice(sysDevice , MessageConstants.MSG_TYPE_DEVICE_UPD , "IP变更")
-            );
+            report(MessageBuilder.buildDevice(sysDevice, MessageConstants.MSG_TYPE_DEVICE_UPD, "IP变更"));
         }
 
         RocContext.getInstance().setDevice(sysDevice);
     }
 
     @Override
-    public String getPlatform() {
+    public String getCode() {
         return PLATFORM_NAME;
-    }
-
-    @Override
-    public String getProtocol() {
-        return PROTOCOL_NAME;
     }
 
 
@@ -143,17 +128,14 @@ public class RocHandler extends BasePlatformHandler {
      *
      * @param msgObj the msg obj
      */
-    public void doProcessMsg(Object msgObj) {
+    public void doHandle(Object msgObj) {
         ZaSysDevice device = RocContext.getInstance().getDevice();
         if (device == null) {
             log.error("未同步人脸摄像机设备，忽略人脸识别事件：{}", msgObj);
             return;
         }
         if (msgObj instanceof RocFaceEvent) {
-            MqMessage msg = genAlarm(device, RocConstants.EVENT_FACE_COMPARE, JSONObject.toJSONString(msgObj));
-            ProcessInfo.newInstance(
-                    device, JSON.toJSONString(msgObj), MsgConstants.MSG_TYPE_ALARM, Collections.singletonList(msg)
-            );
+            reportAlarm(device, RocConstants.EVENT_FACE_COMPARE, "人脸比对", null);
         } else {
             log.error("暂不支持的消息内容");
         }
@@ -326,30 +308,5 @@ public class RocHandler extends BasePlatformHandler {
         );
         auth.setResponse(response);
         message.setAuth(auth);
-    }
-
-    @Override
-    public List<Map<String, Object>> getConfigSchema() {
-        java.util.List<Map<String, Object>> schema = new ArrayList<>();
-
-        Map<String, Object> password = new LinkedHashMap<>();
-        password.put("code", "password");
-        password.put("name", "密码");
-        password.put("desc", "密码");
-        password.put("type", "text");
-        password.put("required", true);
-        password.put("defaultValue", "123456");
-        schema.add(password);
-
-        Map<String, Object> username = new LinkedHashMap<>();
-        username.put("code", "username");
-        username.put("name", "账号");
-        username.put("desc", "账号");
-        username.put("type", "text");
-        username.put("required", true);
-        username.put("defaultValue", "admin");
-        schema.add(username);
-
-        return schema;
     }
 }

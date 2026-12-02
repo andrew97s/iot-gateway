@@ -1,15 +1,16 @@
 package com.zhian.gateway.core.delivery;
 
-import com.zhian.gateway.core.message.GatewayIdentity;
-import com.zhian.gateway.core.message.Message;
+import com.zhian.gateway.core.message.bo.GatewayIdentity;
+import com.zhian.gateway.core.message.bo.Message;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
+import com.zhian.gateway.core.message.sync.MessageDeliveryService;
+import com.zhian.gateway.core.message.sync.MessageSyncService;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysMessage;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
 import com.zhian.gateway.sys.service.IZaSysMessageService;
 import com.zhian.gateway.system.service.ISysConfigService;
-import com.zhian.gateway.third.common.bo.ProcessInfo;
-import com.zhian.gateway.third.gw.MessageSyncHandler;
+import com.zhian.gateway.core.message.bo.ProcessInfo;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -43,7 +44,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class MessageDeliveryServiceTest {
 
     /** 上级通道替身：前 failTimes 次推送失败 */
-    private static class FakeUpstreams extends MessageSyncHandler {
+    private static class FakeUpstreams extends MessageSyncService {
         volatile boolean configured = true;
         volatile int failTimes;
         final List<String> pushed = new CopyOnWriteArrayList<>();
@@ -95,10 +96,10 @@ class MessageDeliveryServiceTest {
                 case "recordPushResults": {
                     ZaSysMessage row = rows.get((Long) args[0]);
                     @SuppressWarnings("unchecked")
-                    List<MessageSyncHandler.UpstreamPushResult> results = (List<MessageSyncHandler.UpstreamPushResult>) args[1];
+                    List<MessageSyncService.UpstreamPushResult> results = (List<MessageSyncService.UpstreamPushResult>) args[1];
                     boolean retry = (Boolean) args[2];
                     retryFlags.add(retry);
-                    boolean ok = results.stream().allMatch(MessageSyncHandler.UpstreamPushResult::isSuccess);
+                    boolean ok = results.stream().allMatch(MessageSyncService.UpstreamPushResult::isSuccess);
                     row.setSendStatus(ok ? ZaSysMessage.SEND_STATUS_SENT : ZaSysMessage.SEND_STATUS_FAILED);
                     if (retry) {
                         row.setRetryCount((row.getRetryCount() == null ? 0 : row.getRetryCount()) + 1);

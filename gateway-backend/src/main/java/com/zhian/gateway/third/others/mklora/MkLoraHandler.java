@@ -9,9 +9,8 @@ import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysPlatform;
 import com.zhian.gateway.third.common.BasePlatformHandler;
-import com.zhian.gateway.third.common.bo.ProcessInfo;
-import com.zhian.gateway.third.common.bo.SyncDevice;
-import com.zhian.gateway.third.common.util.DeviceUtil;
+import com.zhian.gateway.core.presence.bo.SyncDevice;
+import com.zhian.gateway.core.presence.util.DeviceUtil;
 import com.zhian.gateway.third.others.mklora.constants.MkLoraConsts;
 import com.zhian.gateway.third.others.mklora.protocol.MkLoraTcpServer;
 import com.zhian.gateway.third.others.mklora.vo.MkLoraReportMsg;
@@ -71,13 +70,8 @@ public class MkLoraHandler extends BasePlatformHandler<MkLoraReportMsg> {
     }
 
     @Override
-    public String getPlatform() {
+    public String getCode() {
         return MkLoraConsts.PLATFORM_CODE;
-    }
-
-    @Override
-    public String getProtocol() {
-        return MkLoraConsts.PROTOCOL_CODE;
     }
 
     @Override
@@ -86,7 +80,7 @@ public class MkLoraHandler extends BasePlatformHandler<MkLoraReportMsg> {
     }
 
     @Override
-    public void doProcessMsg(MkLoraReportMsg msg) {
+    public void doHandle(MkLoraReportMsg msg) {
         processReport(msg);
     }
 

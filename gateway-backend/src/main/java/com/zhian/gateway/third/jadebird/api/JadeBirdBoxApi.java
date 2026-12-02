@@ -116,7 +116,7 @@ public class JadeBirdBoxApi
      * @param boxMsg
      */
     private void processMsg(BoxMsg boxMsg){
-        jadebirdBoxHandler.processMsg(boxMsg);
+        jadebirdBoxHandler.handle(boxMsg);
     }
 
 }

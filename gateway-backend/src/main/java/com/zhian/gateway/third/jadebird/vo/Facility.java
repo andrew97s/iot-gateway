@@ -40,6 +40,7 @@ public class Facility implements Serializable {
 
     /**  模拟量类型     */
     private String analogType;
+
     /**  模拟量     */
     private BigDecimal analogValue;
 

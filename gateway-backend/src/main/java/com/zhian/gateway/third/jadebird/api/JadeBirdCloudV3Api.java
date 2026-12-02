@@ -47,7 +47,7 @@ public class JadeBirdCloudV3Api {
                             Objects.equals(monitorMsg.getCmd(), JadeBirdMsgV3.Cmd.DEVICE_STATUS_CHANGE.getCode()) ||
                             Objects.equals(monitorMsg.getCmd(), JadeBirdMsgV3.Cmd.ALARM_HANDLING.getCode())
             ) {
-                jadebirdCloudHandler.processMsg(msg);
+                jadebirdCloudHandler.handle(msg);
             }
         } catch (Exception e) {
             e.printStackTrace();

@@ -5,16 +5,16 @@ import com.zhian.gateway.common.utils.DateUtils;
 import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.common.utils.spring.SpringUtils;
 import com.zhian.gateway.common.utils.uuid.SnowflakeIdWorker;
-import com.zhian.gateway.core.message.Message;
+import com.zhian.gateway.core.message.bo.Message;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysMessage;
 import com.zhian.gateway.sys.domain.ZaSysMessageLog;
+import com.zhian.gateway.sys.mapper.ZaSysDeviceMapper;
 import com.zhian.gateway.sys.mapper.ZaSysMessageLogMapper;
 import com.zhian.gateway.sys.mapper.ZaSysMessageMapper;
 import com.zhian.gateway.sys.service.IZaSysMessageService;
 import com.zhian.gateway.sys.utils.MessageViewHelper;
-import com.zhian.gateway.third.common.bo.ProcessInfo;
-import com.zhian.gateway.third.gw.MessageSyncHandler;
+import com.zhian.gateway.core.message.bo.ProcessInfo;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -36,6 +36,8 @@ public class ZaSysMessageServiceImpl extends ServiceImpl<ZaSysMessageMapper, ZaS
 
     @Autowired
     private ZaSysMessageLogMapper pushLogMapper;
+    @Autowired
+    private ZaUpstreamService upstreamService;
 
     /**
      * 快速记录错误日志
@@ -106,16 +108,16 @@ public class ZaSysMessageServiceImpl extends ServiceImpl<ZaSysMessageMapper, ZaS
         }
 
         // 汇总各上级平台推送结果：全部成功=sent，任一失败=failed（失败消息可重推）
-        List<MessageSyncHandler.UpstreamPushResult> results = info.getPushResults();
+        List<ZaUpstreamService.UpstreamPushResult> results = info.getPushResults();
         if (results != null && !results.isEmpty()) {
-            boolean allOk = results.stream().allMatch(MessageSyncHandler.UpstreamPushResult::isSuccess);
+            boolean allOk = results.stream().allMatch(ZaUpstreamService.UpstreamPushResult::isSuccess);
             message.setSendStatus(allOk ? ZaSysMessage.SEND_STATUS_SENT : ZaSysMessage.SEND_STATUS_FAILED);
         }
         zaSysMessageMapper.insertZaSysMessage(message);
 
         // 逐上级平台记录推送明细
         if (results != null) {
-            for (MessageSyncHandler.UpstreamPushResult r : results) {
+            for (ZaUpstreamService.UpstreamPushResult r : results) {
                 insertPushLog(message.getId(), r);
             }
         }
@@ -123,11 +125,11 @@ public class ZaSysMessageServiceImpl extends ServiceImpl<ZaSysMessageMapper, ZaS
     }
 
     @Override
-    public String recordPushResults(Long messageId, List<MessageSyncHandler.UpstreamPushResult> results, boolean retry) {
+    public String recordPushResults(Long messageId, List<ZaUpstreamService.UpstreamPushResult> results, boolean retry) {
         if (messageId == null || results == null || results.isEmpty()) {
             return null;
         }
-        for (MessageSyncHandler.UpstreamPushResult r : results) {
+        for (ZaUpstreamService.UpstreamPushResult r : results) {
             insertPushLog(messageId, r);
         }
         ZaSysMessage update = new ZaSysMessage();
@@ -152,7 +154,7 @@ public class ZaSysMessageServiceImpl extends ServiceImpl<ZaSysMessageMapper, ZaS
         return zaSysMessageMapper.selectRecoverCandidates(pending, limit);
     }
 
-    private void insertPushLog(Long messageId, MessageSyncHandler.UpstreamPushResult r) {
+    private void insertPushLog(Long messageId, ZaUpstreamService.UpstreamPushResult r) {
         try {
             ZaSysMessageLog pushLog = new ZaSysMessageLog();
             pushLog.setId(SnowflakeIdWorker.getInstance().nextId());
@@ -318,13 +320,12 @@ public class ZaSysMessageServiceImpl extends ServiceImpl<ZaSysMessageMapper, ZaS
         if (codes.isEmpty()) {
             codes.addAll(failedUpstreamCodes(id));
         }
-        MessageSyncHandler messageSyncHandler = SpringUtils.getBean("gatewayHandler", MessageSyncHandler.class);
         // 人工重推：忽略通道熔断状态，立即尝试一次
-        List<MessageSyncHandler.UpstreamPushResult> results = new ArrayList<>(
-                messageSyncHandler.pushToUpstreams(payload, codes, true));
+        List<ZaUpstreamService.UpstreamPushResult> results = new ArrayList<>(
+                upstreamService.pushToUpstreams(payload, codes, true));
 
         if (results.isEmpty()) {
-            MessageSyncHandler.UpstreamPushResult none = new MessageSyncHandler.UpstreamPushResult();
+            ZaUpstreamService.UpstreamPushResult none = new ZaUpstreamService.UpstreamPushResult();
             none.setUpstreamName("-");
             none.setPushType("unknown");
             none.setTarget("未配置上级平台");
@@ -334,7 +335,7 @@ public class ZaSysMessageServiceImpl extends ServiceImpl<ZaSysMessageMapper, ZaS
         }
         String sendStatus = recordPushResults(id, results, true);
 
-        boolean attemptOk = results.stream().allMatch(MessageSyncHandler.UpstreamPushResult::isSuccess);
+        boolean attemptOk = results.stream().allMatch(ZaUpstreamService.UpstreamPushResult::isSuccess);
         String error = results.stream()
                 .filter(r -> !r.isSuccess())
                 .map(r -> (r.getUpstreamName() == null ? "通道" : r.getUpstreamName()) + "：" + (r.getError() == null ? "失败" : r.getError()))
@@ -356,9 +357,8 @@ public class ZaSysMessageServiceImpl extends ServiceImpl<ZaSysMessageMapper, ZaS
             String name = channelName(logItem.getTarget());
             latest.putIfAbsent(name, logItem);
         }
-        MessageSyncHandler handler = SpringUtils.getBean("gatewayHandler", MessageSyncHandler.class);
         Map<String, String> nameToCode = new HashMap<>();
-        for (Map<String, Object> item : handler.upstreamRuntimeStatus()) {
+        for (Map<String, Object> item : upstreamService.upstreamRuntimeStatus()) {
             Object name = item.get("name");
             Object code = item.get("code");
             if (name != null && code != null) {
@@ -393,8 +393,7 @@ public class ZaSysMessageServiceImpl extends ServiceImpl<ZaSysMessageMapper, ZaS
         }
         Set<String> activeNames = new HashSet<>();
         try {
-            MessageSyncHandler handler = SpringUtils.getBean("gatewayHandler", MessageSyncHandler.class);
-            for (Map<String, Object> item : handler.upstreamRuntimeStatus()) {
+            for (Map<String, Object> item : upstreamService.upstreamRuntimeStatus()) {
                 if (item.get("name") != null) {
                     activeNames.add(String.valueOf(item.get("name")));
                 }
