@@ -274,15 +274,15 @@ import { useRoute } from 'vue-router'
 import { listMessage, getMessage, listMessagePushLogs, messageTodayStats, retryMessage } from '@/api/sys/message'
 import { selectPlatform } from '@/api/sys/platform'
 import { selectUpstream } from '@/api/sys/upstream'
-import { MSG_TYPE_OPTIONS, msgTypeLabel, msgTypeClass, groupMsgTypes, pushTypeLabel, fmtNumber, toPrettyJson, copyText } from '@/utils/gateway'
+import { MSG_TYPE_OPTIONS, SEND_FAILED, SEND_SENT, msgTypeCode, msgTypeLabel, msgTypeClass, groupMsgTypes, isSendFailed, isSendSent, pushTypeLabel, fmtNumber, toPrettyJson, copyText } from '@/utils/gateway'
 
 const { proxy } = getCurrentInstance()
 const route = useRoute()
 
 const AUTO_REFRESH_SECONDS = 10
 const SEND_STATUS_OPTIONS = [
-  { value: 'sent', label: '全部成功' },
-  { value: 'failed', label: '失败' },
+  { value: SEND_SENT, label: '全部成功' },
+  { value: SEND_FAILED, label: '失败' },
   { value: 'pending', label: '待同步' }
 ]
 // 只选日期时，开始取当天 00:00:00、结束取 23:59:59
@@ -368,14 +368,10 @@ function shortId(id) {
   return s.slice(0, 4) + '…' + s.slice(-4)
 }
 function isControlType(type) {
-  const parts = String(type || '')
-    .split(',')
-    .map((item) => item.trim())
-    .filter(Boolean)
-  return parts.length > 0 && parts.every((item) => item === 'control')
+  return msgTypeCode(type) === 8
 }
 function canRetry(row) {
-  return !isControlType(row.type) && row.sendStatus === 'failed'
+  return !isControlType(row.type) && isSendFailed(row.sendStatus)
 }
 const detailPanels = computed(() => {
   const d = detail.value || {}
@@ -411,15 +407,15 @@ function costClass(cost) {
 /** 后端未返回 syncLabel 时的兜底文案 */
 function syncFallback(row) {
   if (isControlType(row.type)) return '下行指令'
-  if (row.sendStatus === 'sent') return '已推送'
-  if (row.sendStatus === 'failed') return '推送失败'
+  if (isSendSent(row.sendStatus)) return '已推送'
+  if (isSendFailed(row.sendStatus)) return '推送失败'
   return '待同步'
 }
 function syncClass(row) {
   if (isControlType(row.type)) return row.syncSuccess === 1 ? 'ok' : 'err'
   if (String(row.syncLabel || '').includes('部分')) return 'warn'
-  if (row.sendStatus === 'sent') return 'ok'
-  if (row.sendStatus === 'failed') return 'err'
+  if (isSendSent(row.sendStatus)) return 'ok'
+  if (isSendFailed(row.sendStatus)) return 'err'
   return 'off'
 }
 function platformFromTarget(target) {
@@ -590,7 +586,7 @@ async function confirmRetry() {
       const data = res.data || {}
       ok = !!data.success
       reason = data.error || (ok ? '已推送到所选通道' : '重推失败')
-      if (ok && data.sendStatus === 'failed') {
+      if (ok && isSendFailed(data.sendStatus)) {
         reason = '所选通道已成功，未勾选的通道仍失败'
       }
     } catch (e) {
@@ -618,7 +614,7 @@ async function confirmRetry() {
 async function batchRetryFailed() {
   batchRetryLoading.value = true
   try {
-    const res = await listMessage({ pageNum: 1, pageSize: 50, sendStatus: 'failed', orderByColumn: 'id', isAsc: 'DESC' })
+    const res = await listMessage({ pageNum: 1, pageSize: 50, sendStatus: SEND_FAILED, orderByColumn: 'id', isAsc: 'DESC' })
     const rows = (res.rows || []).filter((row) => !isControlType(row.type))
     if (!rows.length) {
       proxy.$modal.msgSuccess('没有推送失败的消息，无需重推')
@@ -674,8 +670,8 @@ function consumeRouteQuery() {
   appliedRouteQuery = key
   if (!keyword && !type && !sendStatus) return false
   filters.keyword = keyword
-  filters.type = type || undefined
-  filters.sendStatus = sendStatus || undefined
+  filters.type = msgTypeCode(type)
+  filters.sendStatus = sendStatus === 'pending' ? 'pending' : (sendStatus ? (isSendFailed(sendStatus) ? SEND_FAILED : isSendSent(sendStatus) ? SEND_SENT : undefined) : undefined)
   dateRange.value = []
   queryParams.pageNum = 1
   return true

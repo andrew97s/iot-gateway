@@ -3,47 +3,78 @@
  * 首页 / 设备 / 插件 / 消息日志都从这里取，避免各页面各写一份映射后互相不一致。
  */
 
-/** 统一消息类型：label 用于文案，color 用于图表，cls 对应 .gw-tag 的颜色修饰类 */
+/**
+ * 消息表类型编码。信封里仍是字符串，库里和接口上是数字。
+ * 1 设备新增 2 设备更新 3 设备删除 4 上线 5 离线 6 告警 7 监测 8 反控 9 业务 10 事件
+ */
 export const MSG_TYPE_META = {
-  alarm: { label: '告警', color: '#dc2626', cls: 'red' },
-  telemetry: { label: '监测', color: '#2563eb', cls: 'blue' },
-  business: { label: '业务', color: '#0f766e', cls: 'cyan' },
-  device_add: { label: '设备新增', color: '#16a34a', cls: 'green' },
-  device_upd: { label: '设备更新', color: '#0891b2', cls: 'cyan' },
-  device_del: { label: '设备删除', color: '#64748b', cls: 'gray' },
-  device_online: { label: '设备上线', color: '#65a30d', cls: 'green' },
-  device_offline: { label: '设备离线', color: '#d97706', cls: 'orange' },
-  control: { label: '反控指令', color: '#7c3aed', cls: 'purple' },
-  event: { label: '事件', color: '#0d9488', cls: 'cyan' },
-  heartbeat: { label: '心跳', color: '#94a3b8', cls: 'gray' }
+  1: { name: 'device_add', label: '设备新增', color: '#16a34a', cls: 'green' },
+  2: { name: 'device_upd', label: '设备更新', color: '#0891b2', cls: 'cyan' },
+  3: { name: 'device_del', label: '设备删除', color: '#64748b', cls: 'gray' },
+  4: { name: 'device_online', label: '设备上线', color: '#65a30d', cls: 'green' },
+  5: { name: 'device_offline', label: '设备离线', color: '#d97706', cls: 'orange' },
+  6: { name: 'alarm', label: '告警', color: '#dc2626', cls: 'red' },
+  7: { name: 'telemetry', label: '监测', color: '#2563eb', cls: 'blue' },
+  8: { name: 'control', label: '反控指令', color: '#7c3aed', cls: 'purple' },
+  9: { name: 'business', label: '业务', color: '#0f766e', cls: 'cyan' },
+  10: { name: 'event', label: '事件', color: '#0d9488', cls: 'cyan' }
 }
+
+const MSG_TYPE_BY_NAME = Object.fromEntries(
+  Object.entries(MSG_TYPE_META).map(([code, meta]) => [meta.name, Number(code)])
+)
 
 export const MSG_TYPE_OPTIONS = Object.entries(MSG_TYPE_META)
-  .filter(([value]) => value !== 'heartbeat' && value !== 'event')
-  .map(([value, meta]) => ({ value, label: meta.label }))
+  .filter(([, meta]) => meta.name !== 'event')
+  .map(([code, meta]) => ({ value: Number(code), label: meta.label }))
+
+/** 数字、数字字符串、历史类型名都解析成编码；解析不到返回 undefined */
+export function msgTypeCode(type) {
+  if (type == null || type === '') return undefined
+  if (MSG_TYPE_META[type]) return Number(type)
+  const text = String(type).trim().split(',')[0].trim()
+  if (MSG_TYPE_BY_NAME[text] != null) return MSG_TYPE_BY_NAME[text]
+  const code = Number(text)
+  return MSG_TYPE_META[code] ? code : undefined
+}
 
 export function msgTypeLabel(type) {
-  return MSG_TYPE_META[type]?.label || type || '未知'
+  const code = msgTypeCode(type)
+  return (code != null && MSG_TYPE_META[code]?.label) || type || '未知'
 }
 export function msgTypeColor(type) {
-  return MSG_TYPE_META[type]?.color || '#94a3b8'
+  const code = msgTypeCode(type)
+  return (code != null && MSG_TYPE_META[code]?.color) || '#94a3b8'
 }
 export function msgTypeClass(type) {
-  return MSG_TYPE_META[type]?.cls || ''
+  const code = msgTypeCode(type)
+  return (code != null && MSG_TYPE_META[code]?.cls) || ''
 }
 
-/**
- * 一条接入消息的 type 可能是逗号拼接的多个类型（如 "alarm,alarm,device_upd"），
- * 归并为 [{ type, count }]，保持首次出现的顺序。
- */
+/** 一行一个类型。历史逗号拼接仍能拆开展示。 */
 export function groupMsgTypes(type) {
   const counts = new Map()
-  String(type || '')
+  String(type ?? '')
     .split(',')
     .map((item) => item.trim())
     .filter(Boolean)
-    .forEach((item) => counts.set(item, (counts.get(item) || 0) + 1))
+    .forEach((item) => {
+      const code = msgTypeCode(item)
+      const key = code != null ? code : item
+      counts.set(key, (counts.get(key) || 0) + 1)
+    })
   return Array.from(counts, ([t, count]) => ({ type: t, count }))
+}
+
+/** 推送状态：1 成功，2 失败，空为待同步 */
+export const SEND_SENT = 1
+export const SEND_FAILED = 2
+
+export function isSendSent(status) {
+  return status === SEND_SENT || status === '1' || status === 'sent'
+}
+export function isSendFailed(status) {
+  return status === SEND_FAILED || status === '2' || status === 'failed'
 }
 
 /** 告警类别（za_alarm_type.type）：1 火警 / 2 预警 / 3 故障 / 4 事件 */

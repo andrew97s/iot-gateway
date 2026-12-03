@@ -217,6 +217,12 @@ public class ZaUpstreamService extends ServiceImpl<ZaSysUpstreamMapper ,ZaSysUps
             this.upstream = upstream;
         }
 
+        /** 单元测试注入一个可控的发送器，跳过真实连接 */
+        UpstreamChannel(ZaSysUpstream upstream, MessageSender sender) {
+            this.upstream = upstream;
+            this.sender = sender;
+        }
+
         /**
          * 当前是否处于熔断暂停。暂停时长不会超过 {@link #BREAKER_OPEN_MILLIS}，
          * 超出说明系统时间被往回调过，此时按已恢复处理，避免通道长时间停推。

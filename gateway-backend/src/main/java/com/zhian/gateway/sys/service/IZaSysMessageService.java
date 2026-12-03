@@ -38,14 +38,21 @@ public interface IZaSysMessageService  extends IService<ZaSysMessage>
     ZaSysMessage log(ProcessInfo info);
 
     /**
+     * 一次处置里的每条统一消息各落一行。一行一个设备、一个类型。
+     *
+     * @return 写入的消息行；没有可记录的内容时为空列表
+     */
+    java.util.List<ZaSysMessage> logEach(ProcessInfo info);
+
+    /**
      * 回写一次推送的结果：逐上级写推送记录，并按各上级最近一次结果更新消息的推送状态。
      *
      * @param retry 是否为重推（人工或自动）；重推会累加重试次数
-     * @return 更新后的推送状态 sent / failed；消息已不存在或没有结果时返回 null
+     * @return 更新后的推送状态 1 成功 / 2 失败；消息已不存在或没有结果时返回 null
      */
-    String recordPushResults(Long messageId,
-                             List<ZaUpstreamService.UpstreamPushResult> results,
-                             boolean retry);
+    Integer recordPushResults(Long messageId,
+                              List<ZaUpstreamService.UpstreamPushResult> results,
+                              boolean retry);
 
     /**
      * 最近一次推送失败的上级通道编码

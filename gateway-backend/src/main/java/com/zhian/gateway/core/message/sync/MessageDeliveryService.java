@@ -103,7 +103,7 @@ public class MessageDeliveryService {
     private volatile int retryMax = DEFAULT_RETRY_MAX;
 
     /** 重试等待时间的计算方式；单元测试里替换成 0 以免等待真实的退避时间 */
-    volatile IntToLongFunction backoff = RetryPolicy::backoffMillis;
+    public volatile IntToLongFunction backoff = RetryPolicy::backoffMillis;
 
     // ==================== 提交 ====================
 
@@ -116,17 +116,30 @@ public class MessageDeliveryService {
         if (!prepare(info)) {
             return null;
         }
-        Long rowId = null;
-        ZaSysMessage row = null;
+        List<ZaSysMessage> rows = Collections.emptyList();
         try {
-            row = messageService.log(info);
-            rowId = row == null ? null : row.getId();
+            rows = messageService.logEach(info);
         } catch (Exception e) {
             // 日志库写不进去（磁盘满、库被锁）时消息照常推送，只是没有记录、也无法重试
             log.error("消息日志写入失败，本条消息仍会推送上级平台: {}", e.getMessage());
         }
-        dispatch(rowId, info.getUnifiedContent());
-        return row;
+        if (rows == null || rows.isEmpty()) {
+            for (Message message : info.getMsgList()) {
+                if (message != null) {
+                    dispatch(null, MessageEnvelopes.toJson(message));
+                }
+            }
+            return null;
+        }
+        ZaSysMessage first = null;
+        for (ZaSysMessage row : rows) {
+            if (first == null) {
+                first = row;
+            }
+            // 每条统一消息单独推送、单独记推送状态
+            dispatch(row.getId(), row.getUnifiedContent());
+        }
+        return first;
     }
 
     /**
@@ -137,7 +150,8 @@ public class MessageDeliveryService {
             return null;
         }
         try {
-            return messageService.log(info);
+            List<ZaSysMessage> rows = messageService.logEach(info);
+            return rows == null || rows.isEmpty() ? null : rows.get(0);
         } catch (Exception e) {
             log.error("消息日志写入失败: {}", e.getMessage());
             return null;
@@ -244,8 +258,8 @@ public class MessageDeliveryService {
             if (results.isEmpty() || rowId == null) {
                 return;
             }
-            String status = messageService.recordPushResults(rowId, results, retry);
-            if (ZaSysMessage.SEND_STATUS_FAILED.equals(status)) {
+            Integer status = messageService.recordPushResults(rowId, results, retry);
+            if (status == 0) {
                 scheduleRetry(rowId, attemptsMade, backoff.applyAsLong(attemptsMade));
             }
         } catch (Exception e) {
@@ -318,7 +332,7 @@ public class MessageDeliveryService {
             }
             ZaSysMessage row = messageService.selectZaSysMessageById(entry.messageId);
             // 消息已删除，或已被人工重推成功
-            if (row == null || ZaSysMessage.SEND_STATUS_SENT.equals(row.getSendStatus())) {
+            if (row == null || row.getSendStatus() == 1) {
                 return;
             }
             String unified = row.getUnifiedContent();

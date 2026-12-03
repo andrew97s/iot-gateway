@@ -13,16 +13,16 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="content"    column="content"     />
         <result property="unifiedContent" column="unified_content" />
         <result property="createTime" column="create_time" />
-        <result property="handleStatus"    column="handle_status"     />
-        <result property="handleResult"    column="handle_result"     />
         <result property="sendStatus" column="send_status" />
-        <result property="sendResult" column="send_result" />
-        <result property="retryCount" column="retry_count" />
-        <result property="retryTime"  column="retry_time"  />
+        <result property="costTime"   column="cost_time"   />
     </resultMap>
 
     <sql id="selectZaSysMessageVo">
-        select * from za_sys_message t
+        select t.id, t.pf_code, t.device_id, d.code as device_code, t.type, t.content, t.unified_content,
+               t.create_time, t.handle_status, t.handle_result, t.send_status, t.send_result,
+               t.retry_count, t.retry_time, t.cost_time
+        from za_sys_message t
+        left join za_sys_device d on d.id = t.device_id
     </sql>
 
     <select id="selectZaSysMessageList" parameterType="ZaSysMessage" resultMap="ZaSysMessageResult">
@@ -30,16 +30,15 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <where>  
             <if test="pfCode != null  and pfCode != ''"> and t.pf_code = #{pfCode}</if>
             <if test="deviceId != null "> and t.device_id = #{deviceId}</if>
-            <if test="deviceCode != null  and deviceCode != ''"> and t.device_code like concat('%', #{deviceCode}, '%')</if>
-            <!-- type 是逗号拼接的类型列表（如 alarm,alarm,device_upd），按其中任一项匹配 -->
-            <if test="type != null  and type != ''"> and concat(',', t.type, ',') like concat('%,', #{type}, ',%')</if>
-            <if test="sendStatus != null  and sendStatus != ''"> and t.send_status = #{sendStatus}</if>
-            <!-- 待同步：尚未推送过的上行消息 -->
-            <if test="params.pending != null and params.pending != ''"> and (t.send_status is null or t.send_status = '') and t.type != 'control'</if>
+            <if test="deviceCode != null  and deviceCode != ''"> and d.code like concat('%', #{deviceCode}, '%')</if>
+            <if test="type != null"> and t.type = #{type}</if>
+            <if test="sendStatus != null"> and t.send_status = #{sendStatus}</if>
+            <!-- 待同步：尚未推送过的上行消息。8 = 反控，不向上级同步 -->
+            <if test="params.pending != null and params.pending != ''"> and t.send_status is null and t.type != 8</if>
             <!-- 关键字：设备编码模糊 / 消息主键精确 / 统一消息ID（keywordId、keywordInContent 由 Service 按关键字形态决定是否启用） -->
             <if test="params.keyword != null and params.keyword != ''">
                 and (
-                    t.device_code like concat('%', #{params.keyword}, '%')
+                    d.code like concat('%', #{params.keyword}, '%')
                     <if test="params.keywordId != null"> or t.id = #{params.keywordId}</if>
                     <if test="params.keywordInContent != null"> or t.unified_content like concat('%', #{params.keyword}, '%')</if>
                 )
@@ -52,7 +51,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectLatestTelemetry" resultMap="ZaSysMessageResult">
         <include refid="selectZaSysMessageVo"/>
         where t.device_id = #{deviceId}
-          and t.type like '%telemetry%'
+          and t.type = 7
           and t.unified_content is not null
           and t.unified_content != ''
         order by t.id desc
@@ -62,7 +61,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectLatestAlarms" resultMap="ZaSysMessageResult">
         <include refid="selectZaSysMessageVo"/>
         where t.device_id = #{deviceId}
-          and t.type like '%alarm%'
+          and t.type = 6
           and t.unified_content is not null
           and t.unified_content != ''
         order by t.id desc
@@ -73,12 +72,12 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectRecoverCandidates" resultMap="ZaSysMessageResult">
         select t.id, t.type, t.unified_content, t.send_status, t.retry_count, t.retry_time, t.create_time
         from za_sys_message t
-        where t.type != 'control'
+        where t.type != 8
           and t.unified_content is not null
           and t.unified_content != ''
         <choose>
-            <when test="pending">and (t.send_status is null or t.send_status = '')</when>
-            <otherwise>and t.send_status = 'failed'</otherwise>
+            <when test="pending">and t.send_status is null</when>
+            <otherwise>and t.send_status = 2</otherwise>
         </choose>
         order by t.id desc
         limit #{limit}
@@ -93,32 +92,22 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         insert into za_sys_message
         <trim prefix="(" suffix=")" suffixOverrides=",">
             <if test="id != null">id,</if>
-            <if test="pfCode != null and pfCode != ''">pf_code,</if>
             <if test="deviceId != null">device_id,</if>
-            <if test="deviceCode != null and deviceCode != ''">device_code,</if>
-            <if test="type != null and type != ''">type,</if>
+            <if test="type != null">type,</if>
             <if test="content != null and content != ''">content,</if>
             <if test="unifiedContent != null and unifiedContent != ''">unified_content,</if>
             <if test="createTime != null">create_time,</if>
-            <if test="handleStatus != null">handle_status,</if>
-            <if test="handleResult != null">handle_result,</if>
             <if test="sendStatus != null">send_status,</if>
-            <if test="sendResult != null">send_result,</if>
             <if test="costTime != null">cost_time,</if>
          </trim>
         <trim prefix="values (" suffix=")" suffixOverrides=",">
             <if test="id != null">#{id},</if>
-            <if test="pfCode != null and pfCode != ''">#{pfCode},</if>
             <if test="deviceId != null">#{deviceId},</if>
-            <if test="deviceCode != null and deviceCode != ''">#{deviceCode},</if>
-            <if test="type != null and type != ''">#{type},</if>
+            <if test="type != null">#{type},</if>
             <if test="content != null and content != ''">#{content},</if>
             <if test="unifiedContent != null and unifiedContent != ''">#{unifiedContent},</if>
             <if test="createTime != null">#{createTime},</if>
-            <if test="handleStatus != null">#{handleStatus},</if>
-            <if test="handleResult != null">#{handleResult},</if>
             <if test="sendStatus != null">#{sendStatus},</if>
-            <if test="sendResult != null">#{sendResult},</if>
             <if test="costTime != null">#{costTime},</if>
          </trim>
     </insert>
@@ -128,15 +117,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <trim prefix="SET" suffixOverrides=",">
             <if test="pfCode != null and pfCode != ''">pf_code = #{pfCode},</if>
             <if test="deviceId != null">device_id = #{deviceId},</if>
-            <if test="deviceCode != null and deviceCode != ''">device_code = #{deviceCode},</if>
-            <if test="type != null and type != ''">type = #{type},</if>
+            <if test="type != null">type = #{type},</if>
             <if test="content != null and content != ''">content = #{content},</if>
             <if test="unifiedContent != null and unifiedContent != ''">unified_content = #{unifiedContent},</if>
             <if test="createTime != null">create_time = #{createTime},</if>
-            <if test="handleResult != null">handle_result = #{handleResult},</if>
             <if test="sendStatus != null">send_status = #{sendStatus},</if>
-            <if test="retryCount != null">retry_count = #{retryCount},</if>
-            <if test="retryTime != null">retry_time = #{retryTime},</if>
         </trim>
         where id = #{id}
     </update>
@@ -145,8 +130,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="countByPlatform" resultType="java.util.Map">
         select pf_code as pfCode,
                count(*) as total,
-               sum(case when send_status = 'sent'   then 1 else 0 end) as sentCount,
-               sum(case when send_status = 'failed' then 1 else 0 end) as failedCount
+               sum(case when send_status = 1   then 1 else 0 end) as sentCount,
+               sum(case when send_status = 2 then 1 else 0 end) as failedCount
         from za_sys_message
         group by pf_code
     </select>
@@ -155,8 +140,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="countTodayByPlatform" resultType="java.util.Map">
         select pf_code as pfCode,
                count(*) as total,
-               sum(case when send_status = 'sent'   then 1 else 0 end) as sentCount,
-               sum(case when send_status = 'failed' then 1 else 0 end) as failedCount
+               sum(case when send_status = 1   then 1 else 0 end) as sentCount,
+               sum(case when send_status = 2 then 1 else 0 end) as failedCount
         from za_sys_message
         where create_time >= curdate()
         group by pf_code
@@ -183,9 +168,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectHourlyTrend" resultType="java.util.Map">
         select date_format(create_time, '%Y-%m-%d %H:00') as timePoint,
                count(*) as total,
-               sum(case when type like '%alarm%' then 1 else 0 end) as alarmCount,
-               sum(case when send_status = 'sent'   then 1 else 0 end) as sentCount,
-               sum(case when send_status = 'failed' then 1 else 0 end) as failedCount
+               sum(case when type = 6 then 1 else 0 end) as alarmCount,
+               sum(case when send_status = 1   then 1 else 0 end) as sentCount,
+               sum(case when send_status = 2 then 1 else 0 end) as failedCount
         from za_sys_message
         where create_time >= date_sub(now(), interval 24 hour)
         group by date_format(create_time, '%Y-%m-%d %H:00')
@@ -196,9 +181,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectHourlyTrendByPlatform" resultType="java.util.Map">
         select date_format(create_time, '%Y-%m-%d %H:00') as timePoint,
                count(*) as total,
-               sum(case when type like '%alarm%' then 1 else 0 end) as alarmCount,
-               sum(case when send_status = 'sent'   then 1 else 0 end) as sentCount,
-               sum(case when send_status = 'failed' then 1 else 0 end) as failedCount
+               sum(case when type = 6 then 1 else 0 end) as alarmCount,
+               sum(case when send_status = 1   then 1 else 0 end) as sentCount,
+               sum(case when send_status = 2 then 1 else 0 end) as failedCount
         from za_sys_message
         where create_time >= date_sub(now(), interval 24 hour)
           and pf_code = #{pfCode}
@@ -209,10 +194,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <!-- 今日推送/告警汇总 -->
     <select id="selectTodaySendStats" resultType="java.util.Map">
         select count(*) as total,
-               sum(case when send_status = 'sent'   then 1 else 0 end) as sentCount,
-               sum(case when send_status = 'failed' then 1 else 0 end) as failedCount,
-               sum(case when type like '%alarm%' then 1 else 0 end) as alarmCount,
-               sum(case when type like '%alarm%' and (handle_status is null or handle_status = '' or handle_status = 'N') then 1 else 0 end) as unhandledAlarmCount
+               sum(case when send_status = 1   then 1 else 0 end) as sentCount,
+               sum(case when send_status = 2 then 1 else 0 end) as failedCount,
+               sum(case when type = 6 then 1 else 0 end) as alarmCount,
+               sum(case when type = 6 and (handle_status is null or handle_status = '' or handle_status = 'N') then 1 else 0 end) as unhandledAlarmCount
         from za_sys_message
         where create_time >= curdate()
     </select>
@@ -227,12 +212,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <foreach collection="deviceIds" item="id" open="(" separator="," close=")">
                 #{id}
             </foreach>
-              and (
-                type like '%device_add%'
-                or type like '%device_upd%'
-                or type like '%device_del%'
-                or type = 'device'
-              )
+              and type in (1, 2, 3)
             group by device_id
         ) t on m.id = t.id
     </select>

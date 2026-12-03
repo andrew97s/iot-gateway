@@ -6,6 +6,7 @@ import com.alibaba.fastjson2.JSONArray;
 import com.alibaba.fastjson2.JSONObject;
 import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.consts.MessageConstants;
+import com.zhian.gateway.core.message.MessageCodes;
 import com.zhian.gateway.core.message.bo.ControlPayload;
 import com.zhian.gateway.sys.domain.ZaSysMessage;
 import com.zhian.gateway.sys.domain.ZaSysMessageLog;
@@ -44,27 +45,34 @@ public final class MessageViewHelper {
                     raw.getString("commandId"), raw.getString("eventId"));
         }
         msg.setMessageId(StringUtils.isEmpty(messageId) && msg.getId() != null ? String.valueOf(msg.getId()) : messageId);
+        if (StringUtils.isEmpty(msg.getDeviceCode()) && first != null) {
+            JSONObject device = first.getJSONObject("device");
+            if (device != null) {
+                msg.setDeviceCode(firstNonEmpty(device.getString("code"), device.getString("deviceCode")));
+            }
+        }
 
+        String typeName = MessageCodes.nameOf(msg.getType());
         String summary = null;
         try {
-            if (isControl(msg.getType())) {
+            if (MessageCodes.isControl(msg.getType())) {
                 summary = controlSummary(first, raw);
             } else if (first != null) {
-                summary = buildSummary(firstNonEmpty(first.getString("type"), first.getString("msgType"), msg.getType()), first);
+                summary = buildSummary(firstNonEmpty(first.getString("type"), first.getString("msgType"), typeName), first);
                 if (StringUtils.isNotEmpty(summary) && envelopes.size() > 1) {
                     summary = summary + " 等 " + envelopes.size() + " 条";
                 }
             } else if (raw != null) {
-                summary = buildSummary(msg.getType(), raw);
+                summary = buildSummary(typeName, raw);
             }
         } catch (Exception ignored) {
             // 报文结构异常时退回默认摘要，不影响列表展示
         }
-        msg.setSummary(StringUtils.isEmpty(summary) ? defaultSummary(msg.getType()) : summary);
+        msg.setSummary(StringUtils.isEmpty(summary) ? defaultSummary(typeName) : summary);
     }
 
     private static void fillSyncBadge(ZaSysMessage msg, int upstreamTotal, List<ZaSysMessageLog> latestLogs) {
-        if (isControl(msg.getType())) {
+        if (MessageCodes.isControl(msg.getType())) {
             // 反控不向上级同步，徽标展示的是指令执行结果
             boolean success = controlSucceeded(msg.getUnifiedContent());
             msg.setSyncTotal(0);
@@ -81,31 +89,23 @@ public final class MessageViewHelper {
             if (ok == t) {
                 msg.setSyncLabel(ok + "/" + t + " 成功");
             } else if (ok == 0) {
-                msg.setSyncLabel("0/" + t + " 失败" + retrySuffix(msg));
+                msg.setSyncLabel("0/" + t + " 失败" );
             } else {
-                msg.setSyncLabel(ok + "/" + t + " · 部分失败" + retrySuffix(msg));
+                msg.setSyncLabel(ok + "/" + t + " · 部分失败" );
             }
             return;
         }
         msg.setSyncTotal(total);
-        if (ZaSysMessage.SEND_STATUS_SENT.equals(msg.getSendStatus())) {
+        if (msg.getSendStatus()  == 1) {
             msg.setSyncSuccess(total);
             msg.setSyncLabel(total > 0 ? total + "/" + total + " 成功" : "已推送");
-        } else if (ZaSysMessage.SEND_STATUS_FAILED.equals(msg.getSendStatus())) {
+        } else if (msg.getSendStatus() == 2) {
             msg.setSyncSuccess(0);
-            msg.setSyncLabel((total > 0 ? "0/" + total + " 失败" : "推送失败") + retrySuffix(msg));
+            msg.setSyncLabel((total > 0 ? "0/" + total + " 失败" : "推送失败"));
         } else {
             msg.setSyncSuccess(0);
             msg.setSyncLabel(total > 0 ? "待同步" : "未推送");
         }
-    }
-
-    private static String retrySuffix(ZaSysMessage msg) {
-        return msg.getRetryCount() != null && msg.getRetryCount() > 0 ? " · 已重试 " + msg.getRetryCount() + " 次" : "";
-    }
-
-    private static boolean isControl(String type) {
-        return MessageConstants.MSG_TYPE_CONTROL.equalsIgnoreCase(type);
     }
 
     /** 反控是否执行成功：新记录看信封 payload.result，历史记录的内容是接口返回体（code=200 为成功） */
@@ -294,7 +294,7 @@ public final class MessageViewHelper {
         if (type.startsWith("device")) {
             return "设备事件";
         }
-        if (isControl(type)) {
+        if (MessageConstants.MSG_TYPE_CONTROL.equalsIgnoreCase(type)) {
             return "反控指令";
         }
         return type;

@@ -2,9 +2,10 @@ package com.zhian.gateway.core.delivery;
 
 import com.zhian.gateway.core.message.bo.GatewayIdentity;
 import com.zhian.gateway.core.message.bo.Message;
+import com.zhian.gateway.core.message.bo.MessageEnvelopes;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
 import com.zhian.gateway.core.message.sync.MessageDeliveryService;
-import com.zhian.gateway.core.message.sync.MessageSyncService;
+import com.zhian.gateway.sys.service.impl.ZaUpstreamService;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysMessage;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
@@ -44,7 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class MessageDeliveryServiceTest {
 
     /** 上级通道替身：前 failTimes 次推送失败 */
-    private static class FakeUpstreams extends MessageSyncService {
+    private static class FakeUpstreams extends ZaUpstreamService {
         volatile boolean configured = true;
         volatile int failTimes;
         final List<String> pushed = new CopyOnWriteArrayList<>();
@@ -80,26 +82,47 @@ class MessageDeliveryServiceTest {
 
         Object handle(String method, Object[] args) {
             switch (method) {
-                case "log": {
+                case "log":
+                case "logEach": {
                     if (failInsert) {
                         throw new IllegalStateException("database is locked");
                     }
                     ProcessInfo info = (ProcessInfo) args[0];
-                    ZaSysMessage row = new ZaSysMessage();
-                    row.setId(ids.incrementAndGet());
-                    row.setUnifiedContent(info.getUnifiedContent());
-                    row.setContent(info.getContent());
-                    row.setCreateTime(new Date());
-                    rows.put(row.getId(), row);
-                    return row;
+                    List<ZaSysMessage> created = new ArrayList<>();
+                    List<Message> messages = info.getMsgList();
+                    int count = 0;
+                    if (messages != null) {
+                        for (Message message : messages) {
+                            if (message != null) {
+                                count++;
+                            }
+                        }
+                    }
+                    if (count == 0) {
+                        created.add(store(info.getUnifiedContent(), info.getContent(), null));
+                    } else {
+                        boolean single = count == 1;
+                        for (Message message : messages) {
+                            if (message == null) {
+                                continue;
+                            }
+                            String unified = single && info.getUnifiedContent() != null
+                                    ? info.getUnifiedContent()
+                                    : MessageEnvelopes.toJson(message);
+                            Long deviceId = message.getDevice() != null && message.getDevice().getDeviceId() > 0
+                                    ? message.getDevice().getDeviceId() : null;
+                            created.add(store(unified, info.getContent(), deviceId));
+                        }
+                    }
+                    return "log".equals(method) ? (created.isEmpty() ? null : created.get(0)) : created;
                 }
                 case "recordPushResults": {
                     ZaSysMessage row = rows.get((Long) args[0]);
                     @SuppressWarnings("unchecked")
-                    List<MessageSyncService.UpstreamPushResult> results = (List<MessageSyncService.UpstreamPushResult>) args[1];
+                    List<ZaUpstreamService.UpstreamPushResult> results = (List<ZaUpstreamService.UpstreamPushResult>) args[1];
                     boolean retry = (Boolean) args[2];
                     retryFlags.add(retry);
-                    boolean ok = results.stream().allMatch(MessageSyncService.UpstreamPushResult::isSuccess);
+                    boolean ok = results.stream().allMatch(ZaUpstreamService.UpstreamPushResult::isSuccess);
                     row.setSendStatus(ok ? ZaSysMessage.SEND_STATUS_SENT : ZaSysMessage.SEND_STATUS_FAILED);
                     if (retry) {
                         row.setRetryCount((row.getRetryCount() == null ? 0 : row.getRetryCount()) + 1);
@@ -115,6 +138,17 @@ class MessageDeliveryServiceTest {
                 default:
                     return null;
             }
+        }
+
+        private ZaSysMessage store(String unified, String content, Long deviceId) {
+            ZaSysMessage row = new ZaSysMessage();
+            row.setId(ids.incrementAndGet());
+            row.setUnifiedContent(unified);
+            row.setContent(content);
+            row.setDeviceId(deviceId);
+            row.setCreateTime(new Date());
+            rows.put(row.getId(), row);
+            return row;
         }
     }
 
@@ -141,7 +175,7 @@ class MessageDeliveryServiceTest {
         config.clear();
         service.backoff = attempts -> 0L;
 
-        inject("syncHandler", upstreams);
+        inject("upstreamService", upstreams);
         inject("messageService", proxy(IZaSysMessageService.class, (p, m, a) -> log.handle(m.getName(), a)));
         inject("deviceService", proxy(IZaSysDeviceService.class, (p, m, a) -> null));
         inject("configService", proxy(ISysConfigService.class,
@@ -272,6 +306,35 @@ class MessageDeliveryServiceTest {
         assertNotNull(row);
         assertTrue(upstreams.pushed.isEmpty());
         assertNull(log.rows.get(row.getId()).getSendStatus(), "没有上级时保持待同步");
+    }
+
+    @Test
+    void oneHandleWithTwoDevicesBecomesTwoMessages() throws Exception {
+        ZaSysDevice firstDevice = new ZaSysDevice();
+        firstDevice.setId(1L);
+        firstDevice.setCode("DEV-A");
+        firstDevice.setOnline("1");
+        ZaSysDevice secondDevice = new ZaSysDevice();
+        secondDevice.setId(2L);
+        secondDevice.setCode("DEV-B");
+        secondDevice.setOnline("1");
+        ProcessInfo info = new ProcessInfo();
+        info.setContent("batch-frame");
+        info.setMsgList(Arrays.asList(
+                MessageBuilder.buildDeviceState(firstDevice, "0", "a"),
+                MessageBuilder.buildDeviceState(secondDevice, "1", "b")));
+
+        ZaSysMessage first = service.submit(info);
+
+        assertNotNull(first);
+        assertEquals(1L, first.getDeviceId());
+        assertEquals(2, log.rows.size());
+        assertTrue(log.rows.values().stream().anyMatch(row -> Long.valueOf(2L).equals(row.getDeviceId())));
+        await(() -> upstreams.pushed.size() == 2);
+        assertTrue(upstreams.pushed.get(0).startsWith("{"));
+        assertFalse(upstreams.pushed.get(0).startsWith("["));
+        assertTrue(upstreams.pushed.stream().anyMatch(body -> body.contains("\"deviceId\":1")));
+        assertTrue(upstreams.pushed.stream().anyMatch(body -> body.contains("\"deviceId\":2")));
     }
 
     @Test

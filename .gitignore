@@ -1,0 +1,5 @@
+.idea
+logs
+gateway-backend/logs
+gateway-backend/target
+gateway-backend/zhian-gateway.iml

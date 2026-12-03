@@ -72,7 +72,8 @@ public class DeviceUtil {
                 device.setModel(syncDevice.getModel());
                 updated = true;
             }
-        } else {
+        }
+        else {
             // 设备为空 - 执行新增设备
             device = new ZaSysDevice();
             device.setOnline(Constants.YES);
@@ -137,10 +138,10 @@ public class DeviceUtil {
                     syncDevice.getHeartbeatTimeoutSec()
             );
         }
-        if ("0".equals(syncDevice.getOnline())) {
+        if (StrUtil.equals(syncDevice.getOnline(), Constants.NO)) {
             presence.explicitOffline(device, "设备上报离线");
         }
-        else if (Boolean.TRUE.equals(syncDevice.getHeartbeat())) {
+        else if (StrUtil.equals(syncDevice.getHeartbeat() , Constants.YES)) {
             presence.heartbeat(device, "收到心跳");
         }
         else {

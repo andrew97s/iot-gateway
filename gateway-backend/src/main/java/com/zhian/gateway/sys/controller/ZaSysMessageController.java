@@ -7,6 +7,7 @@ import com.zhian.gateway.common.core.page.TableDataInfo;
 import com.zhian.gateway.common.enums.BusinessType;
 import com.zhian.gateway.common.utils.poi.ExcelUtil;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.zhian.gateway.core.message.MessageCodes;
 import com.zhian.gateway.sys.domain.ZaSysMessage;
 import com.zhian.gateway.sys.domain.ZaSysMessageLog;
 import com.zhian.gateway.sys.domain.ZaSysUpstream;
@@ -132,7 +133,6 @@ public class ZaSysMessageController extends BaseController
     @PutMapping
     public R edit(@RequestBody ZaSysMessage zaSysMessage)
     {
-        zaSysMessage.setUpdateBy(getUsername());
         return toAjax(zaSysMessageService.updateZaSysMessage(zaSysMessage));
     }
 
@@ -229,10 +229,10 @@ public class ZaSysMessageController extends BaseController
             // 未传 ids：重推最近失败消息（最多 50 条）
             com.github.pagehelper.PageHelper.startPage(1, 50, "id desc");
             ZaSysMessage q = new ZaSysMessage();
-            q.setSendStatus(ZaSysMessage.SEND_STATUS_FAILED);
+            q.setSendStatus(2);
             List<ZaSysMessage> list = zaSysMessageService.selectZaSysMessageList(q);
             for (ZaSysMessage m : list) {
-                if ("control".equalsIgnoreCase(m.getType())) {
+                if (MessageCodes.isControl(m.getType())) {
                     continue;
                 }
                 if (Boolean.TRUE.equals(zaSysMessageService.retryMessageDetail(m.getId(), codes).get("success"))) {

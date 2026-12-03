@@ -526,6 +526,8 @@ public class JzMsgUtil {
                 .typeCode(DeviceType.VAG)
                 .pfCode("jinzhi")
                 .wireless("1")
+                .heartbeat(Constants.YES)
+                .heartbeatTimeoutSec(300)
                 .ip(ip)
                 .remark(JSONObject.toJSONString(remark)).build();
         ZaSysDevice gateway = DeviceUtil.syncDevice(syncDevice);
@@ -579,11 +581,12 @@ public class JzMsgUtil {
                 .code(deviceId)
                 .net(net.getCode())
                 .name(camera.getString(JinzhiConst.FIELD_NAME))
-                .typeCode(DeviceTypeEnum.CAMERA.getCode())
+                .typeCode(DeviceType.CAMERA)
                 .pfCode("jinzhi")
                 .wireless("1")
                 .ip(device.getIp())
                 .online(online)
+                .reportOffline(Constants.YES)
                 .remark(JSONObject.toJSONString(device)).build();
         return DeviceUtil.syncDevice(syncDevice);
     }

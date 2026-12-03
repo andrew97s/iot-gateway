@@ -1,10 +1,17 @@
 package com.zhian.gateway.sys.domain;
 
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.zhian.gateway.common.annotation.Excel;
 import com.zhian.gateway.common.core.domain.BaseEntity;
+import com.zhian.gateway.core.message.MessageCodes;
+import com.zhian.gateway.core.message.MessageTypeHandler;
+import com.zhian.gateway.core.message.SendStatusTypeHandler;
 import io.swagger.annotations.ApiModel;
 import io.swagger.annotations.ApiModelProperty;
 import lombok.Data;
+
+import java.util.Date;
 
 /**
  * 接入消息对象 za_sys_message
@@ -27,20 +34,25 @@ public class ZaSysMessage extends BaseEntity
     @ApiModelProperty("平台")
     private String pfCode;
 
-    /** 设备 */
+    /** 设备主键。设备编码不落库，查询时按主键关联设备表 */
     @Excel(name = "设备")
     @ApiModelProperty("设备")
     private Long deviceId;
 
-    /** 编号 */
+    /** 设备编码（非表字段，列表按 device_id 关联带出） */
+    @TableField(exist = false)
     @Excel(name = "编号")
     @ApiModelProperty("编号")
     private String deviceCode;
 
-    /** 类别 */
+    /**
+     * 类别编码，见 {@link MessageCodes}：
+     * 1 设备新增 2 设备更新 3 设备删除 4 上线 5 离线 6 告警 7 监测 8 反控 9 业务 10 事件
+     */
     @Excel(name = "类别")
-    @ApiModelProperty("类别")
-    private String type;
+    @ApiModelProperty("类别编码")
+    @TableField(typeHandler = MessageTypeHandler.class)
+    private Integer type;
 
     /** 消息内容（接入插件的原始报文） */
     @Excel(name = "消息内容")
@@ -51,35 +63,11 @@ public class ZaSysMessage extends BaseEntity
     @ApiModelProperty("统一消息内容")
     private String unifiedContent;
 
-    /** 处置完成 */
-    @Excel(name = "处置状态")
-    @ApiModelProperty("处置状态")
-    private String handleStatus;
-
-    @ApiModelProperty("处置结果")
-    private String handleResult;
-
-    /** 推送状态：sent=成功, failed=失败, null=未知 */
+    /** 推送状态：1 成功，2 失败，0或空 为待同步 */
     @Excel(name = "推送状态")
-    @ApiModelProperty("推送状态：sent/failed")
-    private String sendStatus;
-
-    @ApiModelProperty("推送结果")
-    private String sendResult;
-
-    /** 重试次数 */
-    @Excel(name = "重试次数")
-    @ApiModelProperty("重试次数")
-    private Integer retryCount;
-
-    /** 最后重试时间 */
-    @com.fasterxml.jackson.annotation.JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
-    @ApiModelProperty("最后重试时间")
-    private java.util.Date retryTime;
-
-    /** 推送状态常量 */
-    public static final String SEND_STATUS_SENT    = "sent";
-    public static final String SEND_STATUS_FAILED  = "failed";
+    @ApiModelProperty("推送状态：1成功 2失败")
+    @TableField(typeHandler = SendStatusTypeHandler.class)
+    private Integer sendStatus;
 
     /** 统一消息 messageId（非表字段，列表/详情展示用） */
     @ApiModelProperty(hidden = true)
