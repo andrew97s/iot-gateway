@@ -17,9 +17,7 @@
       <div class="gw-stat">
         <div class="label">今日告警</div>
         <div class="value" style="color: #dc2626">{{ fmt(today.alarmCount) }} <small>条</small></div>
-        <div class="sub">
-          未处置 <b style="color: #d97706">{{ fmt(today.unhandledAlarmCount) }}</b> 条
-        </div>
+        <div class="sub">告警消息</div>
       </div>
       <div class="gw-stat">
         <div class="label">插件运行状态</div>
@@ -152,8 +150,8 @@
                   <span class="gw-mono" :class="{ 'gw-muted': !!alarm.summary }">{{ alarm.summary ? ' · ' : '' }}{{ alarm.deviceCode || '-' }}</span>
                   <span class="gw-muted"> · {{ pluginName(alarm.pfCode) }}</span>
                 </span>
-                <span class="gw-badge" :class="isSendSent(alarm.sendStatus) ? 'ok' : isSendFailed(alarm.sendStatus) ? 'err' : 'off'">
-                  {{ isSendSent(alarm.sendStatus) ? '已推送' : isSendFailed(alarm.sendStatus) ? '推送失败' : '未推送' }}
+                <span class="gw-badge" :class="sendStatusClass(alarm.sendStatus)">
+                  {{ sendStatusText(alarm.sendStatus) }}
                 </span>
               </button>
             </el-scrollbar>
@@ -170,7 +168,7 @@ import { ElMessage } from 'element-plus'
 import { useRouter } from 'vue-router'
 import { getOverview } from '@/api/sys/overview'
 import { getServer } from '@/api/monitor/server'
-import { msgTypeLabel as typeLabel, msgTypeColor as typeColor, isSendSent, isSendFailed, pluginStateLabel, pluginStateBadge, fmtNumber as fmt } from '@/utils/gateway'
+import { msgTypeLabel as typeLabel, msgTypeColor as typeColor, sendStatusClass, sendStatusText, pluginStateLabel, pluginStateBadge, fmtNumber as fmt } from '@/utils/gateway'
 
 const AUTO_REFRESH_SECONDS = 30
 const router = useRouter()
@@ -208,7 +206,7 @@ function navTo(keyword, query) {
 function openAlarm(alarm) {
   navTo('message', {
     keyword: alarm?.deviceCode || '',
-    type: 6
+    type: 'alarm'
   })
 }
 

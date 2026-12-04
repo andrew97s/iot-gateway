@@ -13,8 +13,6 @@ public interface ZaSysMessageLogMapper {
 
     List<ZaSysMessageLog> selectByMessageId(@Param("messageId") Long messageId);
 
-    List<ZaSysMessageLog> selectByMessageIds(@Param("messageIds") List<Long> messageIds);
-
     int deleteByMessageId(@Param("messageId") Long messageId);
 
     int deleteByMessageIds(@Param("ids") Long[] ids);

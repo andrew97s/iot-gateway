@@ -11,6 +11,7 @@ import com.zhian.gateway.common.utils.spring.SpringUtils;
 import com.zhian.gateway.common.utils.uuid.SnowflakeIdWorker;
 import com.zhian.gateway.consts.CascadeConst;
 import com.zhian.gateway.consts.MessageConstants;
+import com.zhian.gateway.core.message.sync.MessageDeliveryService;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysPlatform;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
@@ -157,7 +158,7 @@ public class DeviceServiceImpl implements IDeviceService {
                         }else {
                             // 设备档案同步与插件上报的设备消息使用同一种统一信封
                             Message message = MessageBuilder.buildDevice(
-                                    sysDevice, MessageConstants.MSG_TYPE_DEVICE_ADD, "人工同步设备档案");
+                                    sysDevice, MessageConstants.MSG_TYPE_DEVICE_ADD, "人工同步设备信息");
                             String json = MessageEnvelopes.toJson(message);
                             // 人工操作：忽略通道熔断，立即推送并记录结果
                             List<ZaUpstreamService.UpstreamPushResult> results =

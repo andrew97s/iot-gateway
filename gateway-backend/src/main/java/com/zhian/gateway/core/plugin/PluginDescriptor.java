@@ -7,11 +7,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 接入插件类型描述（对应设计原型 plugin.yaml）
+ * 接入插件类型描述。实例落库后，同名字段以 za_sys_platform 列为准。
  */
 @Data
 public class PluginDescriptor {
-    /** 插件类型 ID，与 ThirdHandler.getPlatform() 对齐 */
+    /** 插件类型 ID，与 Handler.getCode() 对齐 */
     private String id;
     private String name;
     private String vendor;
@@ -24,8 +24,4 @@ public class PluginDescriptor {
     private List<Map<String, Object>> configSchema = new ArrayList<>();
     /** 是否已有可运行的 Handler 实现 */
     private boolean runnable;
-    /** 是否来自已安装的插件包 */
-    private boolean fromPackage;
-    /** 插件包本地目录（可选） */
-    private String packagePath;
 }

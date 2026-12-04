@@ -14,7 +14,7 @@ import java.util.Objects;
  *
  * 对上级平台：一次推送永远是一个信封对象（{id,type,gatewayCode,timestamp,version,device,payload}），
  * 上级不需要区分“对象还是数组”。
- * 对消息日志：一条统一消息存一行（一个对象）。一次处置产出多条时由调用方拆成多行，不再把多设备打进同一条记录。
+ * 对消息日志：一条统一消息存一行（一个对象、一个设备、一个类型）。一次处置产出多条时拆成多行。
  */
 public final class MessageEnvelopes {
 

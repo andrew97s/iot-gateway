@@ -2,8 +2,8 @@ package com.zhian.gateway.core.delivery;
 
 import com.zhian.gateway.core.message.bo.GatewayIdentity;
 import com.zhian.gateway.core.message.bo.Message;
-import com.zhian.gateway.core.message.bo.MessageEnvelopes;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
+import com.zhian.gateway.core.message.builder.MessageRecords;
 import com.zhian.gateway.core.message.sync.MessageDeliveryService;
 import com.zhian.gateway.sys.service.impl.ZaUpstreamService;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
@@ -82,39 +82,18 @@ class MessageDeliveryServiceTest {
 
         Object handle(String method, Object[] args) {
             switch (method) {
-                case "log":
-                case "logEach": {
+                case "log": {
                     if (failInsert) {
                         throw new IllegalStateException("database is locked");
                     }
                     ProcessInfo info = (ProcessInfo) args[0];
                     List<ZaSysMessage> created = new ArrayList<>();
-                    List<Message> messages = info.getMsgList();
-                    int count = 0;
-                    if (messages != null) {
-                        for (Message message : messages) {
-                            if (message != null) {
-                                count++;
-                            }
-                        }
+                    for (ZaSysMessage row : MessageRecords.split(info)) {
+                        row.setId(ids.incrementAndGet());
+                        rows.put(row.getId(), row);
+                        created.add(row);
                     }
-                    if (count == 0) {
-                        created.add(store(info.getUnifiedContent(), info.getContent(), null));
-                    } else {
-                        boolean single = count == 1;
-                        for (Message message : messages) {
-                            if (message == null) {
-                                continue;
-                            }
-                            String unified = single && info.getUnifiedContent() != null
-                                    ? info.getUnifiedContent()
-                                    : MessageEnvelopes.toJson(message);
-                            Long deviceId = message.getDevice() != null && message.getDevice().getDeviceId() > 0
-                                    ? message.getDevice().getDeviceId() : null;
-                            created.add(store(unified, info.getContent(), deviceId));
-                        }
-                    }
-                    return "log".equals(method) ? (created.isEmpty() ? null : created.get(0)) : created;
+                    return created;
                 }
                 case "recordPushResults": {
                     ZaSysMessage row = rows.get((Long) args[0]);
@@ -124,31 +103,19 @@ class MessageDeliveryServiceTest {
                     retryFlags.add(retry);
                     boolean ok = results.stream().allMatch(ZaUpstreamService.UpstreamPushResult::isSuccess);
                     row.setSendStatus(ok ? ZaSysMessage.SEND_STATUS_SENT : ZaSysMessage.SEND_STATUS_FAILED);
-                    if (retry) {
-                        row.setRetryCount((row.getRetryCount() == null ? 0 : row.getRetryCount()) + 1);
-                    }
                     return row.getSendStatus();
                 }
                 case "selectZaSysMessageById":
                     return rows.get((Long) args[0]);
                 case "failedUpstreamCodes":
                     return Collections.singletonList("up-a");
+                case "failedPushRounds":
+                    return 0;
                 case "selectRecoverCandidates":
                     return Collections.emptyList();
                 default:
                     return null;
             }
-        }
-
-        private ZaSysMessage store(String unified, String content, Long deviceId) {
-            ZaSysMessage row = new ZaSysMessage();
-            row.setId(ids.incrementAndGet());
-            row.setUnifiedContent(unified);
-            row.setContent(content);
-            row.setDeviceId(deviceId);
-            row.setCreateTime(new Date());
-            rows.put(row.getId(), row);
-            return row;
         }
     }
 
@@ -259,7 +226,6 @@ class MessageDeliveryServiceTest {
         assertTrue(upstreams.requestedCodes.get(0).isEmpty());
         assertEquals(Collections.singletonList("up-a"), upstreams.requestedCodes.get(1));
         assertEquals(java.util.Arrays.asList(false, true, true), log.retryFlags);
-        assertEquals(2, log.rows.get(row.getId()).getRetryCount());
         assertEquals(0, retryPending());
     }
 
@@ -305,7 +271,8 @@ class MessageDeliveryServiceTest {
         Thread.sleep(100);
         assertNotNull(row);
         assertTrue(upstreams.pushed.isEmpty());
-        assertNull(log.rows.get(row.getId()).getSendStatus(), "没有上级时保持待同步");
+        assertEquals(com.zhian.gateway.core.message.constants.MessageConstants.SEND_UNSENT,
+                log.rows.get(row.getId()).getSendStatus(), "没有上级时保持未推送");
     }
 
     @Test

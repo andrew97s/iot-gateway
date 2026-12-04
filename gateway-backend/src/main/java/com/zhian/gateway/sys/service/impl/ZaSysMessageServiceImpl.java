@@ -1,17 +1,15 @@
 package com.zhian.gateway.sys.service.impl;
 
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
-import com.zhian.gateway.common.constant.Constants;
 import com.zhian.gateway.common.utils.DateUtils;
 import com.zhian.gateway.common.utils.StringUtils;
-import com.zhian.gateway.common.utils.spring.SpringUtils;
 import com.zhian.gateway.common.utils.uuid.SnowflakeIdWorker;
-import com.zhian.gateway.core.message.MessageCodes;
-import com.zhian.gateway.core.message.MessageRecords;
-import com.zhian.gateway.sys.domain.ZaSysDevice;
+import com.zhian.gateway.core.message.constants.MessageConstants;
+import com.zhian.gateway.core.message.builder.MessageRecords;
 import com.zhian.gateway.sys.domain.ZaSysMessage;
 import com.zhian.gateway.sys.domain.ZaSysMessageLog;
-import com.zhian.gateway.sys.mapper.ZaSysDeviceMapper;
+import com.zhian.gateway.sys.domain.vo.ZaSysMessageReq;
+import com.zhian.gateway.sys.domain.vo.ZaSysMessageVo;
 import com.zhian.gateway.sys.mapper.ZaSysMessageLogMapper;
 import com.zhian.gateway.sys.mapper.ZaSysMessageMapper;
 import com.zhian.gateway.sys.service.IZaSysMessageService;
@@ -35,49 +33,15 @@ import java.util.stream.Collectors;
 public class ZaSysMessageServiceImpl extends ServiceImpl<ZaSysMessageMapper, ZaSysMessage> implements IZaSysMessageService {
     @Autowired
     private ZaSysMessageMapper zaSysMessageMapper;
-
     @Autowired
     private ZaSysMessageLogMapper pushLogMapper;
     @Autowired
     private ZaUpstreamService upstreamService;
-
-    /**
-     * 快速记录错误日志
-     *
-     * @param device  设备
-     * @param type    类别
-     * @param content 数据内容
-     * @param results 结果
-     */
-    @Override
-    public ZaSysMessage log(ZaSysDevice device, String type, String content, String results) {
-        // 忽略心跳数据
-        if ("heartbeat".equals(type)) {
-            return null;
-        }
-
-        ZaSysMessage zaSysMessage = new ZaSysMessage();
-        zaSysMessage.setCreateTime(new Date());
-        zaSysMessage.setContent(content);
-        zaSysMessage.setType(MessageCodes.codeOf(type));
-        zaSysMessage.setDeviceId(device.getId());
-        zaSysMessageMapper.insertZaSysMessage(zaSysMessage);
-        return zaSysMessage;
-    }
-
-    /**
-     * 记录一次消息处置。一次处置产出多条统一消息时拆成多行，每行一个设备、一个类型。
-     * 推送是异步的，这里通常还没有推送结果（send_status 为空 = 待同步），
-     * 结果出来后由 {@link #recordPushResults} 回写；单条且 info 里已带推送结果时一并记录。
-     */
-    @Override
-    public ZaSysMessage log(ProcessInfo info) {
-        List<ZaSysMessage> rows = logEach(info);
-        return rows.isEmpty() ? null : rows.get(0);
-    }
+    /** 统一消息ID（UUID 等）只存在于 unified_content 里，关键字足够长时才去匹配它，避免短关键字触发大字段全表扫描 */
+    private static final int KEYWORD_CONTENT_MIN_LENGTH = 16;
 
     @Override
-    public List<ZaSysMessage> logEach(ProcessInfo info) {
+    public List<ZaSysMessage> log(ProcessInfo info) {
         List<ZaSysMessage> rows = MessageRecords.split(info);
         if (rows.isEmpty()) {
             return rows;
@@ -86,7 +50,7 @@ public class ZaSysMessageServiceImpl extends ServiceImpl<ZaSysMessageMapper, ZaS
             row.setId(SnowflakeIdWorker.getInstance().nextId());
             zaSysMessageMapper.insertZaSysMessage(row);
         }
-        // 推送结果只在调用方已经按这一条推完时才有；拆成多行后由投递服务逐条回写
+        // 记录推送日志
         List<ZaUpstreamService.UpstreamPushResult> results = info == null ? null : info.getPushResults();
         if (rows.size() == 1 && results != null) {
             for (ZaUpstreamService.UpstreamPushResult r : results) {
@@ -106,13 +70,9 @@ public class ZaSysMessageServiceImpl extends ServiceImpl<ZaSysMessageMapper, ZaS
         }
         ZaSysMessage update = new ZaSysMessage();
         update.setId(messageId);
-        update.setSendStatus(latestChannelsAllSuccess(messageId) ? 1 : 2);
+        update.setSendStatus(fillSendStatus(messageId));
         if (retry) {
-            ZaSysMessage current = zaSysMessageMapper.selectZaSysMessageById(messageId);
-            if (current == null) {
-                // 消息已被清理
-                return null;
-            }
+            log.debug("消息 {} 重推结果写入推送日志", messageId);
         }
         zaSysMessageMapper.updateZaSysMessage(update);
         return update.getSendStatus();
@@ -146,7 +106,7 @@ public class ZaSysMessageServiceImpl extends ServiceImpl<ZaSysMessageMapper, ZaS
      * @return 接入消息
      */
     @Override
-    public ZaSysMessage selectZaSysMessageById(Long id) {
+    public ZaSysMessageVo selectZaSysMessageById(Long id) {
         return zaSysMessageMapper.selectZaSysMessageById(id);
     }
 
@@ -157,20 +117,18 @@ public class ZaSysMessageServiceImpl extends ServiceImpl<ZaSysMessageMapper, ZaS
      * @return 接入消息
      */
     @Override
-    public List<ZaSysMessage> selectZaSysMessageList(ZaSysMessage zaSysMessage) {
+    public List<ZaSysMessageVo> selectZaSysMessageList(ZaSysMessageReq zaSysMessage) {
         prepareKeyword(zaSysMessage);
         return zaSysMessageMapper.selectZaSysMessageList(zaSysMessage);
     }
 
-    /** 统一消息ID（UUID 等）只存在于 unified_content 里，关键字足够长时才去匹配它，避免短关键字触发大字段全表扫描 */
-    private static final int KEYWORD_CONTENT_MIN_LENGTH = 16;
 
     /**
      * 列表关键字（params.keyword）预处理：
      * 设备编码始终模糊匹配；纯数字额外按消息主键精确匹配；长度足够的非纯数字关键字额外匹配统一消息内容。
      * keywordId / keywordInContent 一律由这里决定，不采信前端传值。
      */
-    private static void prepareKeyword(ZaSysMessage query) {
+    private static void prepareKeyword(ZaSysMessageReq query) {
         if (query == null) {
             return;
         }
@@ -203,6 +161,12 @@ public class ZaSysMessageServiceImpl extends ServiceImpl<ZaSysMessageMapper, ZaS
      */
     @Override
     public int insertZaSysMessage(ZaSysMessage zaSysMessage) {
+        if (zaSysMessage == null || zaSysMessage.getDeviceId() == null) {
+            return 0;
+        }
+        if (zaSysMessage.getContent() == null) {
+            zaSysMessage.setContent("");
+        }
         zaSysMessage.setId(SnowflakeIdWorker.getInstance().nextId());
         zaSysMessage.setCreateTime(DateUtils.getNowDate());
         return zaSysMessageMapper.insertZaSysMessage(zaSysMessage);
@@ -267,16 +231,16 @@ public class ZaSysMessageServiceImpl extends ServiceImpl<ZaSysMessageMapper, ZaS
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("id", id);
         detail.put("success", false);
-        ZaSysMessage msg = zaSysMessageMapper.selectZaSysMessageById(id);
+        ZaSysMessageVo msg = zaSysMessageMapper.selectZaSysMessageById(id);
         if (msg == null) {
             detail.put("error", "消息不存在");
             return detail;
         }
-        MessageViewHelper.fillMessageIdAndSummary(msg);
-        detail.put("messageId", msg.getMessageId());
+        MessageViewHelper.fillSummary(msg);
+//        detail.put("messageId", msg.getMessageId());
         detail.put("deviceCode", msg.getDeviceCode());
         detail.put("summary", msg.getSummary());
-        if (MessageCodes.isControl(msg.getType())) {
+        if (MessageConstants.isControl(msg.getType())) {
             detail.put("error", "反控消息不支持重推");
             return detail;
         }
@@ -347,18 +311,37 @@ public class ZaSysMessageServiceImpl extends ServiceImpl<ZaSysMessageMapper, ZaS
         return codes;
     }
 
-    /**
-     * 每个上级通道最近一次推送是否都成功。
-     * 只看当前仍启用的上级：通道被停用、删除或改名后，它留下的失败记录不应让消息永远停在“失败”。
-     */
-    private boolean latestChannelsAllSuccess(Long messageId) {
-        List<ZaSysMessageLog> logs = pushLogMapper.selectByMessageId(messageId);
-        Map<String, ZaSysMessageLog> latest = new LinkedHashMap<>();
-        for (ZaSysMessageLog logItem : logs) {
-            latest.putIfAbsent(channelName(logItem.getTarget()), logItem);
+    @Override
+    public int failedPushRounds(Long messageId) {
+        if (messageId == null) {
+            return 0;
         }
-        if (latest.isEmpty()) {
-            return false;
+        List<ZaSysMessageLog> logs = pushLogMapper.selectByMessageId(messageId);
+        if (logs == null || logs.isEmpty()) {
+            return 0;
+        }
+        Set<Long> seconds = new HashSet<>();
+        for (ZaSysMessageLog item : logs) {
+            if (item.getTime() == null || !ZaSysMessageLog.STATUS_FAILURE.equals(item.getStatus())) {
+                continue;
+            }
+            seconds.add(item.getTime().getTime() / 1000L);
+        }
+        return seconds.size();
+    }
+
+    /**
+     * 按每个上级通道最近一次推送结果写 send_status。
+     * 停用或改名的通道不再参与判断，避免历史失败把状态钉死。
+     */
+    private int fillSendStatus(Long messageId) {
+        List<ZaSysMessageLog> logs = pushLogMapper.selectByMessageId(messageId);
+        if (logs == null || logs.isEmpty()) {
+            return MessageConstants.SEND_UNSENT;
+        }
+        Map<String, ZaSysMessageLog> latest = new LinkedHashMap<>();
+        for (ZaSysMessageLog item : logs) {
+            latest.putIfAbsent(channelName(item.getTarget()), item);
         }
         Set<String> activeNames = new HashSet<>();
         try {
@@ -371,9 +354,28 @@ public class ZaSysMessageServiceImpl extends ServiceImpl<ZaSysMessageMapper, ZaS
             log.debug("读取上级通道状态失败，按全部推送记录判断: {}", e.getMessage());
         }
         boolean anyActive = latest.keySet().stream().anyMatch(activeNames::contains);
-        return latest.entrySet().stream()
-                .filter(e -> !anyActive || activeNames.contains(e.getKey()))
-                .allMatch(e -> ZaSysMessageLog.STATUS_SUCCESS.equals(e.getValue().getStatus()));
+        int success = 0;
+        int failed = 0;
+        for (Map.Entry<String, ZaSysMessageLog> entry : latest.entrySet()) {
+            if (anyActive && !activeNames.contains(entry.getKey())) {
+                continue;
+            }
+            if (ZaSysMessageLog.STATUS_SUCCESS.equals(entry.getValue().getStatus())) {
+                success++;
+            } else {
+                failed++;
+            }
+        }
+        if (success + failed == 0) {
+            return MessageConstants.SEND_UNSENT;
+        }
+        if (failed == 0) {
+            return MessageConstants.SEND_SUCCESS;
+        }
+        if (success == 0) {
+            return MessageConstants.SEND_FAILED;
+        }
+        return MessageConstants.SEND_PART_FAILED;
     }
 
     private static String channelName(String target) {
@@ -417,11 +419,11 @@ public class ZaSysMessageServiceImpl extends ServiceImpl<ZaSysMessageMapper, ZaS
     }
 
     /**
-     * 类型列已是单个数字编码。统计结果统一成编码，并把迁移前残留的字符串类型折进去。
+     * 统计结果统一成信封类型名。历史数字编码和别名折进同一项。
      * count(*) 在 MySQL 返回 Long、SQLite 返回 Integer，统一按 Number 取值。
      */
     private static List<Map<String, Object>> mergeTypeCounts(List<Map<String, Object>> rows) {
-        Map<Integer, Long> merged = new LinkedHashMap<>();
+        Map<String, Long> merged = new LinkedHashMap<>();
         if (rows != null) {
             for (Map<String, Object> row : rows) {
                 if (row == null) {
@@ -430,17 +432,15 @@ public class ZaSysMessageServiceImpl extends ServiceImpl<ZaSysMessageMapper, ZaS
                 Object totalObj = row.get("total");
                 long total = totalObj instanceof Number ? ((Number) totalObj).longValue() : 0L;
                 Object typeObj = row.get("type");
-                Integer code = typeObj instanceof Number
-                        ? ((Number) typeObj).intValue()
-                        : MessageCodes.codeOfNullable(typeObj == null ? null : String.valueOf(typeObj));
-                if (code == null) {
-                    code = MessageCodes.EVENT;
+                String name = MessageConstants.codeOfNullable(typeObj == null ? null : String.valueOf(typeObj));
+                if (name == null) {
+                    name = MessageConstants.EVENT;
                 }
-                merged.merge(code, total, Long::sum);
+                merged.merge(name, total, Long::sum);
             }
         }
         List<Map<String, Object>> results = new ArrayList<>();
-        for (Map.Entry<Integer, Long> entry : merged.entrySet()) {
+        for (Map.Entry<String, Long> entry : merged.entrySet()) {
             Map<String, Object> map = new HashMap<>();
             map.put("type", entry.getKey());
             map.put("total", entry.getValue());
@@ -465,14 +465,14 @@ public class ZaSysMessageServiceImpl extends ServiceImpl<ZaSysMessageMapper, ZaS
     }
 
     @Override
-    public List<ZaSysMessage> selectLatestAlarms(int limit) {
+    public List<ZaSysMessageVo> selectLatestAlarms(int limit) {
         com.github.pagehelper.PageHelper.startPage(1, limit, "id desc");
-        ZaSysMessage query = new ZaSysMessage();
-        query.setType(MessageCodes.ALARM);
-        List<ZaSysMessage> list = zaSysMessageMapper.selectZaSysMessageList(query);
-        for (ZaSysMessage msg : list) {
+        ZaSysMessageReq query = new ZaSysMessageReq();
+        query.setType(MessageConstants.ALARM);
+        List<ZaSysMessageVo> list = zaSysMessageMapper.selectZaSysMessageList(query);
+        for (ZaSysMessageVo msg : list) {
             try {
-                MessageViewHelper.fillMessageIdAndSummary(msg);
+                MessageViewHelper.fillSummary(msg);
             } catch (Exception ignored) {
                 // 摘要解析失败不影响列表展示
             }

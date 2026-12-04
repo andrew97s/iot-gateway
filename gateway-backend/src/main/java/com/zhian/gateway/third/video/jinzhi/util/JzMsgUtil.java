@@ -15,6 +15,7 @@ import com.zhian.gateway.common.utils.spring.SpringUtils;
 import com.zhian.gateway.consts.DeviceTypeEnum;
 import com.zhian.gateway.consts.MessageConstants;
 import com.zhian.gateway.core.message.bo.MsgProcessContext;
+import com.zhian.gateway.core.message.bo.ProcessInfo;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
 import com.zhian.gateway.core.presence.DevicePresenceService;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
@@ -74,6 +75,11 @@ public class JzMsgUtil {
     public static void processMessage(JzMessage msg) {
         Session session = msg.getSession();
         String message = msg.getMessage();
+
+        ProcessInfo info = MsgProcessContext.getProcessInfo();
+        if (info != null) {
+            info.setContent(message);
+        }
 
         JinzhiWsReq req = JSON.parseObject(message, JinzhiWsReq.class);
 

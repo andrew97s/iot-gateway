@@ -15,7 +15,6 @@ import io.swagger.annotations.ApiOperation;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.multipart.MultipartFile;
 
 import java.util.*;
 
@@ -29,10 +28,6 @@ public class ZaPluginController extends BaseController {
 
     @Autowired
     private PluginManager pluginManager;
-    @Autowired
-    private PluginPackageService packageService;
-    @Autowired
-    private PluginCatalog catalog;
     @Autowired
     private IZaSysPlatformService platformService;
     @Autowired
@@ -59,14 +54,6 @@ public class ZaPluginController extends BaseController {
     @GetMapping("/types/{pluginId}")
     public R typeDetail(@PathVariable String pluginId) {
         return success(pluginManager.getType(pluginId));
-    }
-
-    @ApiOperation("上传安装插件包（zip：plugin.yaml + config-schema.json）")
-    @PreAuthorize("@ss.hasPermi('sys:platform:add')")
-    @Log(title = "安装插件包", businessType = BusinessType.INSERT)
-    @PostMapping("/packages")
-    public R installPackage(@RequestParam("file") MultipartFile file) {
-        return success(packageService.installPackage(file));
     }
 
     @ApiOperation("插件实例列表")
@@ -221,8 +208,7 @@ public class ZaPluginController extends BaseController {
     @PreAuthorize("@ss.hasPermi('sys:platform:list')")
     @PostMapping("/catalog/refresh")
     public R refreshCatalog() {
-        catalog.refresh();
-        return success(catalog.listTypes());
+        return success(pluginManager.listTypes());
     }
 
     private static String str(Object v) {

@@ -5,17 +5,15 @@ import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONArray;
 import com.alibaba.fastjson2.JSONObject;
 import com.zhian.gateway.common.utils.StringUtils;
-import com.zhian.gateway.consts.MessageConstants;
-import com.zhian.gateway.core.message.MessageCodes;
+import com.zhian.gateway.core.message.constants.MessageConstants;
 import com.zhian.gateway.core.message.bo.ControlPayload;
-import com.zhian.gateway.sys.domain.ZaSysMessage;
-import com.zhian.gateway.sys.domain.ZaSysMessageLog;
+import com.zhian.gateway.sys.domain.vo.ZaSysMessageVo;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 消息列表/详情展示字段填充（messageId / 摘要 / 同步徽标）。
+ * 消息列表/详情展示字段填充（messageId / 摘要）。同步结果看 send_status，不查推送日志。
  * 摘要按统一消息信封（id / type / payload）解析；历史数据里的旧格式字段作为兜底。
  */
 public final class MessageViewHelper {
@@ -25,37 +23,29 @@ public final class MessageViewHelper {
     private MessageViewHelper() {
     }
 
-    public static void enrich(ZaSysMessage msg, int upstreamTotal, List<ZaSysMessageLog> latestLogs) {
+    public static void enrich(ZaSysMessageVo msg) {
         if (msg == null) {
             return;
         }
-        fillMessageIdAndSummary(msg);
-        fillSyncBadge(msg, upstreamTotal, latestLogs);
+        fillSummary(msg);
     }
 
-    public static void fillMessageIdAndSummary(ZaSysMessage msg) {
+    public static void fillSummary(ZaSysMessageVo msg) {
         List<JSONObject> envelopes = objects(msg.getUnifiedContent());
         JSONObject first = envelopes.isEmpty() ? null : envelopes.get(0);
         // 历史反控记录的 unified_content 存的是执行结果（没有信封），指令在 content 里
         JSONObject raw = firstObject(msg.getContent());
-
         String messageId = first == null ? null : firstNonEmpty(first.getString("id"), first.getString("messageId"), first.getString("uuid"));
         if (StringUtils.isEmpty(messageId) && raw != null) {
             messageId = firstNonEmpty(raw.getString("id"), raw.getString("messageId"), raw.getString("uuid"),
                     raw.getString("commandId"), raw.getString("eventId"));
         }
         msg.setMessageId(StringUtils.isEmpty(messageId) && msg.getId() != null ? String.valueOf(msg.getId()) : messageId);
-        if (StringUtils.isEmpty(msg.getDeviceCode()) && first != null) {
-            JSONObject device = first.getJSONObject("device");
-            if (device != null) {
-                msg.setDeviceCode(firstNonEmpty(device.getString("code"), device.getString("deviceCode")));
-            }
-        }
 
-        String typeName = MessageCodes.nameOf(msg.getType());
+        String typeName = MessageConstants.nameOf(msg.getType());
         String summary = null;
         try {
-            if (MessageCodes.isControl(msg.getType())) {
+            if (MessageConstants.isControl(msg.getType())) {
                 summary = controlSummary(first, raw);
             } else if (first != null) {
                 summary = buildSummary(firstNonEmpty(first.getString("type"), first.getString("msgType"), typeName), first);
@@ -69,43 +59,6 @@ public final class MessageViewHelper {
             // 报文结构异常时退回默认摘要，不影响列表展示
         }
         msg.setSummary(StringUtils.isEmpty(summary) ? defaultSummary(typeName) : summary);
-    }
-
-    private static void fillSyncBadge(ZaSysMessage msg, int upstreamTotal, List<ZaSysMessageLog> latestLogs) {
-        if (MessageCodes.isControl(msg.getType())) {
-            // 反控不向上级同步，徽标展示的是指令执行结果
-            boolean success = controlSucceeded(msg.getUnifiedContent());
-            msg.setSyncTotal(0);
-            msg.setSyncSuccess(success ? 1 : 0);
-            msg.setSyncLabel(success ? "反控成功" : "反控失败");
-            return;
-        }
-        int total = Math.max(upstreamTotal, 0);
-        if (latestLogs != null && !latestLogs.isEmpty()) {
-            long ok = latestLogs.stream().filter(l -> ZaSysMessageLog.STATUS_SUCCESS.equals(l.getStatus())).count();
-            int t = latestLogs.size();
-            msg.setSyncSuccess((int) ok);
-            msg.setSyncTotal(t);
-            if (ok == t) {
-                msg.setSyncLabel(ok + "/" + t + " 成功");
-            } else if (ok == 0) {
-                msg.setSyncLabel("0/" + t + " 失败" );
-            } else {
-                msg.setSyncLabel(ok + "/" + t + " · 部分失败" );
-            }
-            return;
-        }
-        msg.setSyncTotal(total);
-        if (msg.getSendStatus()  == 1) {
-            msg.setSyncSuccess(total);
-            msg.setSyncLabel(total > 0 ? total + "/" + total + " 成功" : "已推送");
-        } else if (msg.getSendStatus() == 2) {
-            msg.setSyncSuccess(0);
-            msg.setSyncLabel((total > 0 ? "0/" + total + " 失败" : "推送失败"));
-        } else {
-            msg.setSyncSuccess(0);
-            msg.setSyncLabel(total > 0 ? "待同步" : "未推送");
-        }
     }
 
     /** 反控是否执行成功：新记录看信封 payload.result，历史记录的内容是接口返回体（code=200 为成功） */
@@ -156,7 +109,7 @@ public final class MessageViewHelper {
         if (type == null) {
             type = "";
         }
-        if (type.contains(MessageConstants.MSG_TYPE_ALARM)) {
+        if (type.contains(com.zhian.gateway.consts.MessageConstants.MSG_TYPE_ALARM)) {
             String text = firstNonEmpty(payload.getString("desc"), payload.getString("name"),
                     payload.getString("alarmTypeName"), payload.getString("alarmType"));
             if (StringUtils.isEmpty(text)) {
@@ -171,7 +124,7 @@ public final class MessageViewHelper {
             }
             return text;
         }
-        if (MessageConstants.MSG_TYPE_BUSINESS.equals(type)) {
+        if (com.zhian.gateway.consts.MessageConstants.MSG_TYPE_BUSINESS.equals(type)) {
             String name = firstNonEmpty(payload.getString("name"), payload.getString("code"), "业务记录");
             JSONObject data = payload.getJSONObject("data");
             if (data != null) {
@@ -183,12 +136,12 @@ public final class MessageViewHelper {
             }
             return name;
         }
-        if (type.contains(MessageConstants.MSG_TYPE_TELEMETRY) || "monitor".equals(type)) {
+        if (type.contains(com.zhian.gateway.consts.MessageConstants.MSG_TYPE_TELEMETRY) || "monitor".equals(type)) {
             String telemetry = telemetrySummary(payload);
             return StringUtils.isNotEmpty(telemetry) ? telemetry : "监测数据";
         }
-        if (MessageConstants.MSG_TYPE_DEVICE_ONLINE.equals(type) || MessageConstants.MSG_TYPE_DEVICE_OFFLINE.equals(type)) {
-            String label = MessageConstants.MSG_TYPE_DEVICE_ONLINE.equals(type) ? "设备上线" : "设备离线";
+        if (com.zhian.gateway.consts.MessageConstants.MSG_TYPE_DEVICE_ONLINE.equals(type) || com.zhian.gateway.consts.MessageConstants.MSG_TYPE_DEVICE_OFFLINE.equals(type)) {
+            String label = com.zhian.gateway.consts.MessageConstants.MSG_TYPE_DEVICE_ONLINE.equals(type) ? "设备上线" : "设备离线";
             return withReason(label, payload.getString("reason"));
         }
         if (type.startsWith("device")) {
@@ -205,7 +158,7 @@ public final class MessageViewHelper {
             }
             return withReason(label, payload.getString("reason"));
         }
-        if (MessageConstants.MSG_TYPE_EVENT.equals(type)) {
+        if (com.zhian.gateway.consts.MessageConstants.MSG_TYPE_EVENT.equals(type)) {
             String event = payload.getString("event");
             return StringUtils.isNotEmpty(event) ? "厂商事件 " + event : "厂商事件";
         }
@@ -282,19 +235,19 @@ public final class MessageViewHelper {
         if (type == null) {
             return "消息";
         }
-        if (type.contains(MessageConstants.MSG_TYPE_ALARM)) {
+        if (type.contains(com.zhian.gateway.consts.MessageConstants.MSG_TYPE_ALARM)) {
             return "告警事件";
         }
-        if (MessageConstants.MSG_TYPE_BUSINESS.equalsIgnoreCase(type)) {
+        if (com.zhian.gateway.consts.MessageConstants.MSG_TYPE_BUSINESS.equalsIgnoreCase(type)) {
             return "业务记录";
         }
-        if (type.contains(MessageConstants.MSG_TYPE_TELEMETRY) || "monitor".equalsIgnoreCase(type)) {
+        if (type.contains(com.zhian.gateway.consts.MessageConstants.MSG_TYPE_TELEMETRY) || "monitor".equalsIgnoreCase(type)) {
             return "监测数据";
         }
         if (type.startsWith("device")) {
             return "设备事件";
         }
-        if (MessageConstants.MSG_TYPE_CONTROL.equalsIgnoreCase(type)) {
+        if (com.zhian.gateway.consts.MessageConstants.MSG_TYPE_CONTROL.equalsIgnoreCase(type)) {
             return "反控指令";
         }
         return type;

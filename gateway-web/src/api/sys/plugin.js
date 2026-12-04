@@ -14,18 +14,6 @@ export function getPluginType(pluginId) {
   return request({ url: '/sys/plugin/types/' + pluginId, method: 'get' })
 }
 
-/** 上传安装插件包 zip */
-export function installPluginPackage(file) {
-  const form = new FormData()
-  form.append('file', file)
-  return request({
-    url: '/sys/plugin/packages',
-    method: 'post',
-    data: form,
-    headers: { 'Content-Type': 'multipart/form-data' }
-  })
-}
-
 /** 实例列表 */
 export function listPluginInstances(query) {
   return request({ url: '/sys/plugin/instances', method: 'get', params: query })
@@ -65,7 +53,12 @@ export function testPluginConnection(instanceId) {
 }
 
 export function syncPluginDevices(instanceId) {
-  return request({ url: `/sys/plugin/instances/${instanceId}/sync-device`, method: 'post' })
+  // 全量拉档案会分页请求并逐台落库，远超全局 10 秒
+  return request({
+    url: `/sys/plugin/instances/${instanceId}/sync-device`,
+    method: 'post',
+    headers: { timeout: 600000 }
+  })
 }
 
 export function getPluginInstanceStats(instanceId) {

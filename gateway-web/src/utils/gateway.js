@@ -4,51 +4,61 @@
  */
 
 /**
- * 消息表类型编码。信封里仍是字符串，库里和接口上是数字。
- * 1 设备新增 2 设备更新 3 设备删除 4 上线 5 离线 6 告警 7 监测 8 反控 9 业务 10 事件
+ * 消息类型与库里、信封里一致：alarm、device_add 这种字符串。
+ * 数字 1–10 只用于识别还没改过来的旧数据。
  */
 export const MSG_TYPE_META = {
-  1: { name: 'device_add', label: '设备新增', color: '#16a34a', cls: 'green' },
-  2: { name: 'device_upd', label: '设备更新', color: '#0891b2', cls: 'cyan' },
-  3: { name: 'device_del', label: '设备删除', color: '#64748b', cls: 'gray' },
-  4: { name: 'device_online', label: '设备上线', color: '#65a30d', cls: 'green' },
-  5: { name: 'device_offline', label: '设备离线', color: '#d97706', cls: 'orange' },
-  6: { name: 'alarm', label: '告警', color: '#dc2626', cls: 'red' },
-  7: { name: 'telemetry', label: '监测', color: '#2563eb', cls: 'blue' },
-  8: { name: 'control', label: '反控指令', color: '#7c3aed', cls: 'purple' },
-  9: { name: 'business', label: '业务', color: '#0f766e', cls: 'cyan' },
-  10: { name: 'event', label: '事件', color: '#0d9488', cls: 'cyan' }
+  alarm: { label: '告警', color: '#dc2626', cls: 'red' },
+  telemetry: { label: '监测', color: '#2563eb', cls: 'blue' },
+  business: { label: '业务', color: '#0f766e', cls: 'cyan' },
+  control: { label: '反控指令', color: '#7c3aed', cls: 'purple' },
+  device_add: { label: '设备新增', color: '#16a34a', cls: 'green' },
+  device_upd: { label: '设备更新', color: '#0891b2', cls: 'cyan' },
+  device_del: { label: '设备删除', color: '#64748b', cls: 'gray' },
+  device_online: { label: '设备上线', color: '#65a30d', cls: 'green' },
+  device_offline: { label: '设备离线', color: '#d97706', cls: 'orange' },
+  event: { label: '事件', color: '#0d9488', cls: 'cyan' }
 }
 
-const MSG_TYPE_BY_NAME = Object.fromEntries(
-  Object.entries(MSG_TYPE_META).map(([code, meta]) => [meta.name, Number(code)])
-)
+const MSG_TYPE_BY_LEGACY_CODE = {
+  1: 'alarm',
+  2: 'telemetry',
+  3: 'business',
+  4: 'control',
+  5: 'device_add',
+  6: 'device_upd',
+  7: 'device_del',
+  8: 'device_online',
+  9: 'device_offline',
+  10: 'event'
+}
 
 export const MSG_TYPE_OPTIONS = Object.entries(MSG_TYPE_META)
-  .filter(([, meta]) => meta.name !== 'event')
-  .map(([code, meta]) => ({ value: Number(code), label: meta.label }))
+  .filter(([name]) => name !== 'event')
+  .map(([name, meta]) => ({ value: name, label: meta.label }))
 
-/** 数字、数字字符串、历史类型名都解析成编码；解析不到返回 undefined */
-export function msgTypeCode(type) {
+/** 类型名、别名、历史数字都解析成信封类型名；解析不到返回 undefined */
+export function msgTypeName(type) {
   if (type == null || type === '') return undefined
-  if (MSG_TYPE_META[type]) return Number(type)
   const text = String(type).trim().split(',')[0].trim()
-  if (MSG_TYPE_BY_NAME[text] != null) return MSG_TYPE_BY_NAME[text]
-  const code = Number(text)
-  return MSG_TYPE_META[code] ? code : undefined
+  if (MSG_TYPE_META[text]) return text
+  if (text === 'monitor') return 'telemetry'
+  if (text === 'register' || text === 'register-camera') return 'device_add'
+  if (text === 'device') return 'device_upd'
+  return MSG_TYPE_BY_LEGACY_CODE[text]
 }
 
 export function msgTypeLabel(type) {
-  const code = msgTypeCode(type)
-  return (code != null && MSG_TYPE_META[code]?.label) || type || '未知'
+  const name = msgTypeName(type)
+  return (name && MSG_TYPE_META[name]?.label) || type || '未知'
 }
 export function msgTypeColor(type) {
-  const code = msgTypeCode(type)
-  return (code != null && MSG_TYPE_META[code]?.color) || '#94a3b8'
+  const name = msgTypeName(type)
+  return (name && MSG_TYPE_META[name]?.color) || '#94a3b8'
 }
 export function msgTypeClass(type) {
-  const code = msgTypeCode(type)
-  return (code != null && MSG_TYPE_META[code]?.cls) || ''
+  const name = msgTypeName(type)
+  return (name && MSG_TYPE_META[name]?.cls) || ''
 }
 
 /** 一行一个类型。历史逗号拼接仍能拆开展示。 */
@@ -59,22 +69,42 @@ export function groupMsgTypes(type) {
     .map((item) => item.trim())
     .filter(Boolean)
     .forEach((item) => {
-      const code = msgTypeCode(item)
-      const key = code != null ? code : item
+      const name = msgTypeName(item)
+      const key = name || item
       counts.set(key, (counts.get(key) || 0) + 1)
     })
   return Array.from(counts, ([t, count]) => ({ type: t, count }))
 }
 
-/** 推送状态：1 成功，2 失败，空为待同步 */
-export const SEND_SENT = 1
+/** 推送状态：0 未推送，1 成功，2 失败，3 部分失败 */
+export const SEND_UNSENT = 0
+export const SEND_SUCCESS = 1
 export const SEND_FAILED = 2
+export const SEND_PART_FAILED = 3
 
 export function isSendSent(status) {
-  return status === SEND_SENT || status === '1' || status === 'sent'
+  return status === SEND_SUCCESS || status === '1' || status === 'sent'
 }
 export function isSendFailed(status) {
   return status === SEND_FAILED || status === '2' || status === 'failed'
+}
+export function isSendPartFailed(status) {
+  return status === SEND_PART_FAILED || status === '3'
+}
+export function isSendUnsent(status) {
+  return status == null || status === '' || status === SEND_UNSENT || status === '0' || status === 'unsent' || status === 'pending'
+}
+export function sendStatusText(status) {
+  if (isSendSent(status)) return '已推送'
+  if (isSendPartFailed(status)) return '部分失败'
+  if (isSendFailed(status)) return '推送失败'
+  return '未推送'
+}
+export function sendStatusClass(status) {
+  if (isSendSent(status)) return 'ok'
+  if (isSendPartFailed(status)) return 'warn'
+  if (isSendFailed(status)) return 'err'
+  return 'off'
 }
 
 /** 告警类别（za_alarm_type.type）：1 火警 / 2 预警 / 3 故障 / 4 事件 */

@@ -11,7 +11,6 @@ import com.zhian.gateway.core.presence.bo.SyncDevice;
 import com.zhian.gateway.core.presence.util.DeviceUtil;
 import com.zhian.gateway.third.ovi.vo.BandDataV2;
 import com.zhian.gateway.third.vo.ControlVo;
-import com.zhian.gateway.third.vo.MqMessage;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -75,34 +74,5 @@ public class BandHandlerV2 extends BasePlatformHandler<BandDataV2> {
         } else if (data.getAlarmData() != null) {
             reportAlarm(device, data.getAlarmData().getNotificationType(), "手环告警", null);
         }
-    }
-
-    private MqMessage.Facility extractFacility(BandDataV2 bandData, ZaSysDevice device) {
-        BandDataV2.Data data = bandData.getData();
-        BandDataV2.AlarmData alarmData = bandData.getAlarmData();
-        MqMessage.Facility facility = new MqMessage.Facility();
-        // 设备名称和编码固定为IMEI编码
-        String imei = bandData.getData() != null ?
-                bandData.getData().getImei() : bandData.getAlarmData().getSerialNumber();
-        facility.setCode(imei);
-        facility.setName(imei);
-        // 固定为无线设备
-        facility.setWireless(true);
-        // 此处收到消息及代表手环设备为正常在线状态
-        facility.setOnLine(true);
-        facility.setPfCode(getCode());
-        facility.setModel("aqsh01");
-        facility.setType(device.getType());
-        // 设备基础监测数据
-        String battery = data != null ? data.getBattery() : alarmData.getPower();
-        String rssi = alarmData != null ? alarmData.getGSM() : null;
-        if (StrUtil.isNotBlank(battery)) {
-            facility.setVoltage(Integer.parseInt(battery));
-        }
-        if (StrUtil.isNotBlank(rssi)) {
-            facility.setRssi(Integer.parseInt(rssi));
-        }
-
-        return facility;
     }
 }

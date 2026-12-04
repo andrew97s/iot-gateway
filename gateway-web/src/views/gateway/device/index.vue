@@ -17,6 +17,15 @@
           @clear="handleQuery"
           @keyup.enter="handleQuery"
         />
+
+        <el-input
+            v-model="filters.net"
+            clearable
+            placeholder="网关编码"
+            style="width: 160px"
+            @clear="handleQuery"
+            @keyup.enter="handleQuery"
+        />
         <el-select-v2
           v-model="filters.type"
           clearable
@@ -237,7 +246,7 @@
                   </el-tooltip>
                 </el-descriptions-item>
                 <el-descriptions-item label="IP 地址">{{ detailDevice?.ip || '-' }}</el-descriptions-item>
-                <el-descriptions-item label="业务 ID">{{ detailDevice?.bizId || '-' }}</el-descriptions-item>
+                <el-descriptions-item label="业务 ID">{{ displayBizId(detailDevice?.bizId) }}</el-descriptions-item>
                 <el-descriptions-item label="无线设备">{{ detailDevice?.wireless === '1' ? '是' : '否' }}</el-descriptions-item>
                 <el-descriptions-item label="创建时间">{{ formatTime(detailDevice?.createTime) }}</el-descriptions-item>
                 <el-descriptions-item label="最近通讯">
@@ -253,6 +262,46 @@
                 </div>
                 <div class="json-view"><JsonPretty :data="deviceExtensionData" show-icon /></div>
               </div>
+            </section>
+          </el-tab-pane>
+
+          <el-tab-pane label="告警信息" lazy name="alarm">
+            <section class="detail-section">
+              <div class="section-title-row">
+                <div class="gw-muted gw-small">展示该设备最近 20 条告警记录</div>
+                <el-button icon="Refresh" :loading="alarmLoading" size="small" @click="loadAlarms(true)">刷新</el-button>
+              </div>
+              <el-table :data="alarmRecords" max-height="520" size="small" v-loading="alarmLoading && !alarmRecords.length">
+                <el-table-column type="expand" width="42">
+                  <template #default="{ row }">
+                    <div class="alarm-raw">
+                      <div class="section-title-row">
+                        <span class="gw-medium">厂商原始消息</span>
+                        <el-button icon="DocumentCopy" link @click="copyAlarmRaw(row)">复制</el-button>
+                      </div>
+                      <div class="json-view"><JsonPretty :data="parseJson(row.rawContent)" show-icon /></div>
+                    </div>
+                  </template>
+                </el-table-column>
+                <el-table-column align="center" label="告警类别" width="90">
+                  <template #default="{ row }">
+                    <el-tag size="small" :type="alarmCategoryTag(row.category)">{{ alarmCategoryLabel(row.category) }}</el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column label="告警名称" min-width="120" show-overflow-tooltip>
+                  <template #default="{ row }">{{ row.name || row.code || '-' }}</template>
+                </el-table-column>
+
+                <el-table-column label="告警描述" min-width="180" show-overflow-tooltip>
+                  <template #default="{ row }">{{ row.desc || '-' }}</template>
+                </el-table-column>
+                <el-table-column label="告警时间" width="160">
+                  <template #default="{ row }">
+                    <span class="gw-mono gw-small">{{ formatTimestamp(row.timestamp) }}</span>
+                  </template>
+                </el-table-column>
+              </el-table>
+              <el-empty description="该设备暂无告警记录" :image-size="72" v-if="!alarmLoading && !alarmRecords.length" />
             </section>
           </el-tab-pane>
 
@@ -321,46 +370,6 @@
                   @pagination="loadPresence()"
                 />
               </div>
-            </section>
-          </el-tab-pane>
-
-          <el-tab-pane label="告警信息" lazy name="alarm">
-            <section class="detail-section">
-              <div class="section-title-row">
-                <div class="gw-muted gw-small">展示该设备最近 20 条告警记录</div>
-                <el-button icon="Refresh" :loading="alarmLoading" size="small" @click="loadAlarms(true)">刷新</el-button>
-              </div>
-              <el-table :data="alarmRecords" max-height="520" size="small" v-loading="alarmLoading && !alarmRecords.length">
-                <el-table-column type="expand" width="42">
-                  <template #default="{ row }">
-                    <div class="alarm-raw">
-                      <div class="section-title-row">
-                        <span class="gw-medium">厂商原始消息</span>
-                        <el-button icon="DocumentCopy" link @click="copyAlarmRaw(row)">复制</el-button>
-                      </div>
-                      <div class="json-view"><JsonPretty :data="parseJson(row.rawContent)" show-icon /></div>
-                    </div>
-                  </template>
-                </el-table-column>
-                <el-table-column align="center" label="告警类别" width="90">
-                  <template #default="{ row }">
-                    <el-tag size="small" :type="alarmCategoryTag(row.category)">{{ alarmCategoryLabel(row.category) }}</el-tag>
-                  </template>
-                </el-table-column>
-                <el-table-column label="告警名称" min-width="120" show-overflow-tooltip>
-                  <template #default="{ row }">{{ row.name || row.code || '-' }}</template>
-                </el-table-column>
-
-                <el-table-column label="告警描述" min-width="180" show-overflow-tooltip>
-                  <template #default="{ row }">{{ row.desc || '-' }}</template>
-                </el-table-column>
-                <el-table-column label="告警时间" width="160">
-                  <template #default="{ row }">
-                    <span class="gw-mono gw-small">{{ formatTimestamp(row.timestamp) }}</span>
-                  </template>
-                </el-table-column>
-              </el-table>
-              <el-empty description="该设备暂无告警记录" :image-size="72" v-if="!alarmLoading && !alarmRecords.length" />
             </section>
           </el-tab-pane>
         </el-tabs>
@@ -493,8 +502,8 @@ const SYNC_OPTIONS = [
   { value: 'unsynced', label: '未同步' }
 ]
 
-const filters = reactive({ keyword: '', type: undefined, pfCode: undefined, online: undefined, sync: undefined })
-const hasFilter = computed(() => !!(filters.keyword || filters.type || filters.pfCode || filters.online || filters.sync))
+const filters = reactive({ keyword: '', type: undefined, pfCode: undefined, net: undefined, online: undefined, sync: undefined })
+const hasFilter = computed(() => !!(filters.keyword || filters.type || filters.pfCode || filters.net || filters.online || filters.sync))
 const queryParams = reactive({ pageNum: 1, pageSize: 10, orderByColumn: 'id', isAsc: 'DESC' })
 let listRequestId = 0
 
@@ -630,6 +639,11 @@ function platformName(code) {
 }
 function typeName(code) {
   return deviceTypes.value.find((t) => String(t.code) === String(code))?.name || code || '-'
+}
+function displayBizId(value) {
+  const text = value == null ? '' : String(value).trim()
+  if (!text || text.toLowerCase() === 'null' || text.toLowerCase() === 'undefined') return '-'
+  return text
 }
 function displayName(row) {
   if (!row) return '-'
@@ -871,9 +885,7 @@ function syncBadgeClass(row) {
   const label = String(row?.syncLabel || '')
   if (label.includes('部分')) return 'warn'
   if (label.includes('失败')) return 'err'
-  const totalCount = Number(row?.syncTotal)
-  const successCount = Number(row?.syncSuccess)
-  if (totalCount > 0 && successCount >= totalCount) return 'ok'
+  if (label.includes('已推送') || label.includes('成功')) return 'ok'
   return 'off'
 }
 function platformFromTarget(target) {
@@ -965,6 +977,7 @@ async function getList() {
       ...queryParams,
       type: filters.type || null,
       pfCode: filters.pfCode || null,
+      net: (filters.net || '').trim() || null,
       online: filters.online || null,
       // 顶层参数，避免只放在 params 里时绑定丢失，已同步/未同步查出同一批
       syncStatus: filters.sync || null,
@@ -994,7 +1007,7 @@ function handleQuery() {
   getList()
 }
 function resetQuery() {
-  Object.assign(filters, { keyword: '', type: undefined, pfCode: undefined, online: undefined, sync: undefined })
+  Object.assign(filters, { keyword: '', type: undefined, pfCode: undefined, net: undefined, online: undefined, sync: undefined })
   handleQuery()
 }
 

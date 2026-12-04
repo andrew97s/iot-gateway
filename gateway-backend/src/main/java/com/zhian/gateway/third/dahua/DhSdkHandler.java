@@ -14,7 +14,6 @@ import com.zhian.gateway.core.message.bo.ProcessInfo;
 import com.zhian.gateway.third.dahua.vo.DahuaAlarmVo;
 import com.zhian.gateway.third.dahua.vo.DahuaCameraVo;
 import com.zhian.gateway.third.vo.ControlVo;
-import com.zhian.gateway.third.vo.MqMessage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -125,7 +124,6 @@ public class DhSdkHandler extends BasePlatformHandler {
         }
 
         ProcessInfo processInfo = null;
-        List<MqMessage> msgList = new ArrayList<>();
         if (msgObj instanceof DahuaCameraVo) {
             //摄像机搜索或者注册消息，如果registerOnly=1，只处理注册的摄像机，否则处理全部发现的摄像机
             DahuaCameraVo cameraVo = (DahuaCameraVo) msgObj;

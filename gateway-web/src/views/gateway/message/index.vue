@@ -71,12 +71,15 @@
     <div class="gw-card">
       <div class="gw-card-body no-pad">
         <el-table :data="messageList" max-height="calc(100vh - 280px)" v-loading="loading">
+          <el-table-column label="来源插件" min-width="120" show-overflow-tooltip>
+            <template #default="{ row }">{{ platformName(row.pfCode) }}</template>
+          </el-table-column>
           <el-table-column label="消息ID" show-overflow-tooltip width="170">
             <template #default="{ row }">
               <span >{{ row.messageId || row.id }}</span>
             </template>
           </el-table-column>
-          <el-table-column class-name="gw-cell-wrap" label="类型" min-width="170">
+          <el-table-column class-name="gw-cell-wrap" label="类型" min-width="100">
             <template #default="{ row }">
               <div class="gw-tag-group">
                 <span v-for="item in groupMsgTypes(row.type)" class="gw-tag" :class="msgTypeClass(item.type)" :key="item.type">
@@ -90,9 +93,13 @@
               <span >{{ row.deviceCode || '-' }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="来源插件" min-width="120" show-overflow-tooltip>
-            <template #default="{ row }">{{ platformName(row.pfCode) }}</template>
+          <el-table-column label="设备名称" min-width="120" show-overflow-tooltip>
+            <template #default="{ row }">{{ row.deviceName || '-' }}</template>
           </el-table-column>
+          <el-table-column label="设备类型" min-width="120" show-overflow-tooltip>
+            <template #default="{ row }">{{ deviceTypeName(row.deviceType) }}</template>
+          </el-table-column>
+
           <el-table-column label="摘要" min-width="200" show-overflow-tooltip>
             <template #default="{ row }">
               <span class="gw-muted">{{ row.summary || '-' }}</span>
@@ -110,7 +117,7 @@
           </el-table-column>
           <el-table-column align="center" label="同步状态" width="140">
             <template #default="{ row }">
-              <span class="gw-badge plain" :class="syncClass(row)">{{ row.syncLabel || syncFallback(row) }}</span>
+              <span class="gw-badge plain" :class="syncClass(row)">{{ syncText(row) }}</span>
             </template>
           </el-table-column>
           <el-table-column align="center" fixed="right" label="操作" width="120">
@@ -171,7 +178,6 @@
         <template v-if="!isControlType(detail.type)">
           <div class="detail-label" style="margin-top: 16px">
             <span>上级平台同步记录</span>
-            <span class="gw-muted gw-small" v-if="detail.retryCount">已重推 {{ detail.retryCount }} 次 · 最近 {{ detail.retryTime || '-' }}</span>
           </div>
           <el-table border :data="pushLogs" max-height="220" size="small" v-loading="pushLogLoading">
             <el-table-column label="目标平台" min-width="140" show-overflow-tooltip>
@@ -273,17 +279,20 @@ import JsonPretty from 'vue-json-pretty'
 import { useRoute } from 'vue-router'
 import { listMessage, getMessage, listMessagePushLogs, messageTodayStats, retryMessage } from '@/api/sys/message'
 import { selectPlatform } from '@/api/sys/platform'
+import { deviceTypeApi } from '@/api/sys/businessType'
 import { selectUpstream } from '@/api/sys/upstream'
-import { MSG_TYPE_OPTIONS, SEND_FAILED, SEND_SENT, msgTypeCode, msgTypeLabel, msgTypeClass, groupMsgTypes, isSendFailed, isSendSent, pushTypeLabel, fmtNumber, toPrettyJson, copyText } from '@/utils/gateway'
+import { MSG_TYPE_OPTIONS, SEND_FAILED, SEND_PART_FAILED, SEND_SUCCESS, SEND_UNSENT, msgTypeName, msgTypeLabel, msgTypeClass, groupMsgTypes, isSendFailed, isSendPartFailed, isSendSent, isSendUnsent, sendStatusClass, sendStatusText, pushTypeLabel, fmtNumber, toPrettyJson, copyText } from '@/utils/gateway'
 
 const { proxy } = getCurrentInstance()
 const route = useRoute()
+const deviceTypes = ref([])
 
 const AUTO_REFRESH_SECONDS = 10
 const SEND_STATUS_OPTIONS = [
-  { value: SEND_SENT, label: '全部成功' },
-  { value: SEND_FAILED, label: '失败' },
-  { value: 'pending', label: '待同步' }
+  { value: SEND_SUCCESS, label: '已推送' },
+  { value: SEND_PART_FAILED, label: '部分失败' },
+  { value: SEND_FAILED, label: '推送失败' },
+  { value: SEND_UNSENT, label: '未推送' }
 ]
 // 只选日期时，开始取当天 00:00:00、结束取 23:59:59
 const DEFAULT_RANGE_TIME = [new Date(2000, 0, 1, 0, 0, 0), new Date(2000, 0, 1, 23, 59, 59)]
@@ -362,16 +371,20 @@ async function copyValue(text, label) {
   if (await copyText(String(text))) proxy.$modal.msgSuccess(`${label || '内容'}已复制`)
   else proxy.$modal.msgError('复制失败，请手动选择复制')
 }
+function deviceTypeName(code) {
+  if (code == null || code === '') return '-'
+  return deviceTypes.value.find((item) => String(item.code) === String(code))?.name || code
+}
 function shortId(id) {
   const s = String(id || '')
   if (s.length <= 30) return s
   return s.slice(0, 4) + '…' + s.slice(-4)
 }
 function isControlType(type) {
-  return msgTypeCode(type) === 8
+  return msgTypeName(type) === 'control'
 }
 function canRetry(row) {
-  return !isControlType(row.type) && isSendFailed(row.sendStatus)
+  return !isControlType(row.type) && (isSendFailed(row.sendStatus) || isSendPartFailed(row.sendStatus))
 }
 const detailPanels = computed(() => {
   const d = detail.value || {}
@@ -404,19 +417,13 @@ function costClass(cost) {
   if (cost == null || !Number.isFinite(ms)) return 'gw-muted'
   return ms >= 3000 ? 'cost-slow' : ms >= 1000 ? 'cost-warn' : 'gw-muted'
 }
-/** 后端未返回 syncLabel 时的兜底文案 */
-function syncFallback(row) {
+function syncText(row) {
   if (isControlType(row.type)) return '下行指令'
-  if (isSendSent(row.sendStatus)) return '已推送'
-  if (isSendFailed(row.sendStatus)) return '推送失败'
-  return '待同步'
+  return sendStatusText(row.sendStatus)
 }
 function syncClass(row) {
-  if (isControlType(row.type)) return row.syncSuccess === 1 ? 'ok' : 'err'
-  if (String(row.syncLabel || '').includes('部分')) return 'warn'
-  if (isSendSent(row.sendStatus)) return 'ok'
-  if (isSendFailed(row.sendStatus)) return 'err'
-  return 'off'
+  if (isControlType(row.type)) return 'off'
+  return sendStatusClass(row.sendStatus)
 }
 function platformFromTarget(target) {
   if (!target) return '-'
@@ -439,7 +446,6 @@ function buildFilterQuery() {
   const params = {}
   const keyword = (filters.keyword || '').trim()
   if (keyword) params.keyword = keyword
-  if (filters.sendStatus === 'pending') params.pending = '1'
   if (dateRange.value?.length === 2) {
     params.beginCreateTime = dateRange.value[0]
     params.endCreateTime = dateRange.value[1]
@@ -447,7 +453,7 @@ function buildFilterQuery() {
   return {
     type: filters.type || null,
     pfCode: filters.pfCode || null,
-    sendStatus: filters.sendStatus && filters.sendStatus !== 'pending' ? filters.sendStatus : null,
+    sendStatus: filters.sendStatus === 0 || filters.sendStatus ? filters.sendStatus : null,
     params
   }
 }
@@ -586,7 +592,7 @@ async function confirmRetry() {
       const data = res.data || {}
       ok = !!data.success
       reason = data.error || (ok ? '已推送到所选通道' : '重推失败')
-      if (ok && isSendFailed(data.sendStatus)) {
+      if (ok && (isSendFailed(data.sendStatus) || isSendPartFailed(data.sendStatus))) {
         reason = '所选通道已成功，未勾选的通道仍失败'
       }
     } catch (e) {
@@ -614,8 +620,12 @@ async function confirmRetry() {
 async function batchRetryFailed() {
   batchRetryLoading.value = true
   try {
-    const res = await listMessage({ pageNum: 1, pageSize: 50, sendStatus: SEND_FAILED, orderByColumn: 'id', isAsc: 'DESC' })
-    const rows = (res.rows || []).filter((row) => !isControlType(row.type))
+    const query = { pageNum: 1, pageSize: 50, orderByColumn: 'id', isAsc: 'DESC' }
+    const [failed, part] = await Promise.all([
+      listMessage({ ...query, sendStatus: SEND_FAILED }),
+      listMessage({ ...query, sendStatus: SEND_PART_FAILED })
+    ])
+    const rows = [...(failed.rows || []), ...(part.rows || [])].filter((row) => !isControlType(row.type))
     if (!rows.length) {
       proxy.$modal.msgSuccess('没有推送失败的消息，无需重推')
       return
@@ -670,8 +680,10 @@ function consumeRouteQuery() {
   appliedRouteQuery = key
   if (!keyword && !type && !sendStatus) return false
   filters.keyword = keyword
-  filters.type = msgTypeCode(type)
-  filters.sendStatus = sendStatus === 'pending' ? 'pending' : (sendStatus ? (isSendFailed(sendStatus) ? SEND_FAILED : isSendSent(sendStatus) ? SEND_SENT : undefined) : undefined)
+  filters.type = msgTypeName(type)
+  filters.sendStatus = isSendUnsent(sendStatus) && sendStatus !== ''
+    ? SEND_UNSENT
+    : (isSendPartFailed(sendStatus) ? SEND_PART_FAILED : (isSendFailed(sendStatus) ? SEND_FAILED : (isSendSent(sendStatus) ? SEND_SUCCESS : undefined)))
   dateRange.value = []
   queryParams.pageNum = 1
   return true
@@ -681,6 +693,12 @@ consumeRouteQuery()
 selectPlatform()
   .then((r) => {
     platformOptions.value = r.data || []
+  })
+  .catch(() => {})
+deviceTypeApi
+  .select()
+  .then((r) => {
+    deviceTypes.value = r.data || []
   })
   .catch(() => {})
 loadToday()

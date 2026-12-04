@@ -1,11 +1,12 @@
-package com.zhian.gateway.core.message;
+package com.zhian.gateway.core.message.builder;
 
+import cn.hutool.core.collection.CollUtil;
 import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.core.message.bo.Message;
 import com.zhian.gateway.core.message.bo.MessageDevice;
 import com.zhian.gateway.core.message.bo.MessageEnvelopes;
 import com.zhian.gateway.core.message.bo.ProcessInfo;
-import com.zhian.gateway.sys.domain.ZaSysDevice;
+import com.zhian.gateway.core.message.constants.MessageConstants;
 import com.zhian.gateway.sys.domain.ZaSysMessage;
 import com.zhian.gateway.sys.service.impl.ZaUpstreamService;
 
@@ -13,34 +14,35 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
  * 把一次南向处置拆成消息表的行。一行只对应一条统一消息，因此只对应一个设备、一个类型。
  */
 public final class MessageRecords {
 
-    private MessageRecords() {
-    }
-
+    /**
+     * 一条统一消息一行。没有设备主键的信封不落库。
+     *
+     * @param info the info
+     * @return the list
+     */
     public static List<ZaSysMessage> split(ProcessInfo info) {
-        if (info == null) {
+        if (info == null || CollUtil.isEmpty(info.getMsgList())) {
             return Collections.emptyList();
         }
-        List<Message> items = new ArrayList<>();
-        if (info.getMsgList() != null) {
-            for (Message message : info.getMsgList()) {
-                if (message != null) {
-                    items.add(message);
-                }
-            }
-        }
-        if (items.isEmpty()) {
-            return Collections.singletonList(build(info, null, true));
+        List<Message> items = info.getMsgList().stream().filter(Objects::nonNull).collect(Collectors.toList());
+        if (CollUtil.isEmpty(items)) {
+            return Collections.emptyList();
         }
         boolean single = items.size() == 1;
         List<ZaSysMessage> rows = new ArrayList<>(items.size());
         for (Message message : items) {
-            rows.add(build(info, message, single));
+            ZaSysMessage row = build(info, message, single);
+            if (row.getDeviceId() != null) {
+                rows.add(row);
+            }
         }
         return rows;
     }
@@ -48,29 +50,27 @@ public final class MessageRecords {
     private static ZaSysMessage build(ProcessInfo info, Message message, boolean single) {
         ZaSysMessage row = new ZaSysMessage();
         row.setCreateTime(new Date());
-        row.setContent(info.getContent());
+        row.setContent(info.getContent() == null ? "" : info.getContent());
         if (info.getStartTime() != null && info.getEndTime() != null) {
             row.setCostTime(info.getEndTime().getTime() - info.getStartTime().getTime());
         }
-
-        String typeName = message != null && StringUtils.isNotEmpty(message.getType())
-                ? message.getType() : info.getType();
-        row.setType(MessageCodes.codeOf(typeName));
-
-        // 只有一条时沿用调用方已经准备好的信封；多条时各自存自己的信封，不再打成数组
+        row.setType(MessageConstants.codeOfNullable(message.getType()));
+        // 只有一条时沿用调用方已经准备好的信封；多条时各自存自己的信封
         if (single && StringUtils.isNotEmpty(info.getUnifiedContent())) {
             row.setUnifiedContent(info.getUnifiedContent());
-        } else if (message != null) {
+        } else {
             row.setUnifiedContent(MessageEnvelopes.toJson(message));
         }
-
         applyDevice(row, info, message, single);
-        applyPushStatus(row, info, single);
+        row.setSendStatus(MessageConstants.SEND_UNSENT);
+        if (single) {
+            applyPushStatus(row, info);
+        }
         return row;
     }
 
     /**
-     * 设备只记主键。多设备时不能把处置上下文里的那一台套到每一行上。
+     * 设备只记主键。多条消息时不能把处置上下文里的那一台套到每一行上。
      */
     private static void applyDevice(ZaSysMessage row, ProcessInfo info, Message message, boolean single) {
         MessageDevice messageDevice = message == null ? null : message.getDevice();
@@ -81,24 +81,21 @@ public final class MessageRecords {
             deviceId = info.getDevice().getId();
         }
         row.setDeviceId(deviceId);
-
-        if (info.getPlatform() != null && StringUtils.isNotEmpty(info.getPlatform().getCode())) {
-            row.setPfCode(info.getPlatform().getCode());
-            return;
-        }
-        ZaSysDevice device = info.getDevice();
-        if (device != null && deviceId != null && deviceId.equals(device.getId())) {
-            row.setPfCode(device.getPfCode());
-        }
     }
 
     /** 推送结果只属于这一次已经推完的单条消息；拆开后的多条由投递服务各自回写 */
-    private static void applyPushStatus(ZaSysMessage row, ProcessInfo info, boolean single) {
+    private static void applyPushStatus(ZaSysMessage row, ProcessInfo info) {
         List<ZaUpstreamService.UpstreamPushResult> results = info.getPushResults();
-        if (!single || results == null || results.isEmpty()) {
+        if (results == null || results.isEmpty()) {
             return;
         }
-        boolean allOk = results.stream().allMatch(ZaUpstreamService.UpstreamPushResult::isSuccess);
-        row.setSendStatus(allOk ? 1 : 2);
+        long ok = results.stream().filter(ZaUpstreamService.UpstreamPushResult::isSuccess).count();
+        if (ok == results.size()) {
+            row.setSendStatus(MessageConstants.SEND_SUCCESS);
+        } else if (ok == 0) {
+            row.setSendStatus(MessageConstants.SEND_FAILED);
+        } else {
+            row.setSendStatus(MessageConstants.SEND_PART_FAILED);
+        }
     }
 }

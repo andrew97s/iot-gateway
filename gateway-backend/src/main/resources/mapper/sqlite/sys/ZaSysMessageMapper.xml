@@ -6,40 +6,48 @@
 
     <resultMap type="ZaSysMessage" id="ZaSysMessageResult">
         <result property="id"         column="id"          />
-        <result property="pfCode"     column="pf_code"     />
         <result property="deviceId"   column="device_id"   />
-        <result property="deviceCode" column="device_code" />
-        <result property="type"       column="type"        typeHandler="com.zhian.gateway.core.message.MessageTypeHandler" />
+        <result property="type"       column="type"        />
         <result property="content"    column="content"     />
         <result property="unifiedContent" column="unified_content" />
         <result property="createTime" column="create_time" />
-        <result property="handleStatus"    column="handle_status"     />
-        <result property="handleResult"    column="handle_result"     />
-        <result property="sendStatus" column="send_status" typeHandler="com.zhian.gateway.core.message.SendStatusTypeHandler" />
-        <result property="sendResult" column="send_result" />
-        <result property="retryCount" column="retry_count" />
-        <result property="retryTime"  column="retry_time"  />
+        <result property="sendStatus" column="send_status"  />
+        <result property="costTime"   column="cost_time"   />
+    </resultMap>
+
+    <resultMap type="com.zhian.gateway.sys.domain.vo.ZaSysMessageVo" id="ZaSysMessageVoResult" extends="ZaSysMessageResult">
+        <result property="pfCode"     column="pf_code"     />
+        <result property="deviceCode" column="device_code" />
+        <result property="deviceName" column="device_name" />
+        <result property="deviceType" column="device_type" />
     </resultMap>
 
     <sql id="selectZaSysMessageVo">
-        select t.id, t.pf_code, t.device_id, d.code as device_code, t.type, t.content, t.unified_content,
-               t.create_time, t.handle_status, t.handle_result, t.send_status, t.send_result,
-               t.retry_count, t.retry_time
+        select t.id,
+               t.device_id,
+               d.code as device_code,
+               d.pf_code,
+               d.name as device_name,
+               d.type as device_type,
+               t.type,
+               t.content,
+               t.unified_content,
+               t.create_time,
+               t.send_status,
+               t.cost_time
         from za_sys_message t
-        left join za_sys_device d on d.id = t.device_id
+                 left join za_sys_device d on d.id = t.device_id
     </sql>
 
-    <select id="selectZaSysMessageList" parameterType="ZaSysMessage" resultMap="ZaSysMessageResult">
+    <select id="selectZaSysMessageList" parameterType="com.zhian.gateway.sys.domain.vo.ZaSysMessageReq" resultMap="ZaSysMessageVoResult">
         <include refid="selectZaSysMessageVo"/>
         <where>
-            <if test="pfCode != null  and pfCode != ''"> and t.pf_code = #{pfCode}</if>
+            <if test="pfCode != null  and pfCode != ''"> and d.pf_code = #{pfCode}</if>
             <if test="deviceId != null "> and t.device_id = #{deviceId}</if>
             <if test="deviceCode != null  and deviceCode != ''"> and d.code like ('%' || #{deviceCode} || '%')</if>
-            <if test="type != null"> and t.type = #{type}</if>
-            <if test="sendStatus != null"> and t.send_status = #{sendStatus}</if>
-            <!-- 待同步：尚未推送过的上行消息。8 = 反控，不向上级同步 -->
-            <if test="params.pending != null and params.pending != ''"> and t.send_status is null and t.type != 8</if>
-            <!-- 关键字：设备编码模糊 / 消息主键精确 / 统一消息ID（keywordId、keywordInContent 由 Service 按关键字形态决定是否启用） -->
+            <if test="type != null and type != ''"> and t.type = #{type}</if>
+            <if test="sendStatus != null and sendStatus == 0"> and (t.send_status is null or t.send_status = 0) and t.type != 'control'</if>
+            <if test="sendStatus != null and sendStatus != 0"> and t.send_status = #{sendStatus}</if>
             <if test="params.keyword != null and params.keyword != ''">
                 and (
                     d.code like ('%' || #{params.keyword} || '%')
@@ -48,14 +56,14 @@
                 )
             </if>
             <if test="params.beginCreateTime != null and params.beginCreateTime != '' and params.endCreateTime != null and params.endCreateTime != ''"> and t.create_time between #{params.beginCreateTime} and #{params.endCreateTime}</if>
-            <if test="handleStatus != null  and handleStatus != ''"> and t.handle_status = #{handleStatus}</if>
         </where>
     </select>
 
     <select id="selectLatestTelemetry" resultMap="ZaSysMessageResult">
-        <include refid="selectZaSysMessageVo"/>
+        select t.id, t.device_id, t.type, t.content, t.unified_content, t.create_time, t.send_status, t.cost_time
+        from za_sys_message t
         where t.device_id = #{deviceId}
-          and t.type = 7
+          and t.type = 'telemetry'
           and t.unified_content is not null
           and t.unified_content != ''
         order by t.id desc
@@ -63,31 +71,31 @@
     </select>
 
     <select id="selectLatestAlarms" resultMap="ZaSysMessageResult">
-        <include refid="selectZaSysMessageVo"/>
+        select t.id, t.device_id, t.type, t.content, t.unified_content, t.create_time, t.send_status, t.cost_time
+        from za_sys_message t
         where t.device_id = #{deviceId}
-          and t.type = 6
+          and t.type = 'alarm'
           and t.unified_content is not null
           and t.unified_content != ''
         order by t.id desc
         limit #{limit}
     </select>
 
-    <!-- 启动恢复：最近的推送失败 / 尚未推送的上行消息 -->
     <select id="selectRecoverCandidates" resultMap="ZaSysMessageResult">
-        select t.id, t.type, t.unified_content, t.send_status, t.retry_count, t.retry_time, t.create_time
+        select t.id, t.device_id, t.type, t.unified_content, t.send_status, t.create_time
         from za_sys_message t
-        where t.type != 8
+        where t.type != 'control'
           and t.unified_content is not null
           and t.unified_content != ''
         <choose>
-            <when test="pending">and t.send_status is null</when>
-            <otherwise>and t.send_status = 2</otherwise>
+            <when test="pending">and (t.send_status is null or t.send_status = 0)</when>
+            <otherwise>and t.send_status in (2, 3)</otherwise>
         </choose>
         order by t.id desc
         limit #{limit}
     </select>
 
-    <select id="selectZaSysMessageById" parameterType="Long" resultMap="ZaSysMessageResult">
+    <select id="selectZaSysMessageById" parameterType="Long" resultMap="ZaSysMessageVoResult">
         <include refid="selectZaSysMessageVo"/>
         where t.id = #{id}
     </select>
@@ -96,125 +104,114 @@
         insert into za_sys_message
         <trim prefix="(" suffix=")" suffixOverrides=",">
             <if test="id != null">id,</if>
-            <if test="pfCode != null and pfCode != ''">pf_code,</if>
             <if test="deviceId != null">device_id,</if>
             <if test="type != null">type,</if>
-            <if test="content != null and content != ''">content,</if>
+            <if test="content != null">content,</if>
             <if test="unifiedContent != null and unifiedContent != ''">unified_content,</if>
             <if test="createTime != null">create_time,</if>
-            <if test="handleStatus != null">handle_status,</if>
-            <if test="handleResult != null">handle_result,</if>
             <if test="sendStatus != null">send_status,</if>
-            <if test="sendResult != null">send_result,</if>
+            <if test="costTime != null">cost_time,</if>
         </trim>
         <trim prefix="values (" suffix=")" suffixOverrides=",">
             <if test="id != null">#{id},</if>
-            <if test="pfCode != null and pfCode != ''">#{pfCode},</if>
             <if test="deviceId != null">#{deviceId},</if>
             <if test="type != null">#{type},</if>
-            <if test="content != null and content != ''">#{content},</if>
+            <if test="content != null">#{content},</if>
             <if test="unifiedContent != null and unifiedContent != ''">#{unifiedContent},</if>
             <if test="createTime != null">#{createTime},</if>
-            <if test="handleStatus != null">#{handleStatus},</if>
-            <if test="handleResult != null">#{handleResult},</if>
             <if test="sendStatus != null">#{sendStatus},</if>
-            <if test="sendResult != null">#{sendResult},</if>
+            <if test="costTime != null">#{costTime},</if>
         </trim>
     </insert>
 
     <update id="updateZaSysMessage" parameterType="ZaSysMessage">
         update za_sys_message
         <trim prefix="SET" suffixOverrides=",">
-            <if test="pfCode != null and pfCode != ''">pf_code = #{pfCode},</if>
             <if test="deviceId != null">device_id = #{deviceId},</if>
             <if test="type != null">type = #{type},</if>
-            <if test="content != null and content != ''">content = #{content},</if>
+            <if test="content != null">content = #{content},</if>
             <if test="unifiedContent != null and unifiedContent != ''">unified_content = #{unifiedContent},</if>
             <if test="createTime != null">create_time = #{createTime},</if>
-            <if test="handleResult != null">handle_result = #{handleResult},</if>
             <if test="sendStatus != null">send_status = #{sendStatus},</if>
-            <if test="retryCount != null">retry_count = #{retryCount},</if>
-            <if test="retryTime != null">retry_time = #{retryTime},</if>
+            <if test="costTime != null">cost_time = #{costTime},</if>
         </trim>
         where id = #{id}
     </update>
 
-    <!-- 按平台统计消息数量 -->
     <select id="countByPlatform" resultType="java.util.Map">
-        select pf_code as pfCode,
+        select d.pf_code as pfCode,
                count(*) as total,
-               sum(case when send_status = 1   then 1 else 0 end) as sentCount,
-               sum(case when send_status = 2 then 1 else 0 end) as failedCount
-        from za_sys_message
-        group by pf_code
+               sum(case when t.send_status = 1 then 1 else 0 end) as sentCount,
+               sum(case when t.send_status in (2, 3) then 1 else 0 end) as failedCount
+        from za_sys_message t
+        left join za_sys_device d on d.id = t.device_id
+        group by d.pf_code
     </select>
 
-    <!-- 今日按平台统计消息数量 -->
     <select id="countTodayByPlatform" resultType="java.util.Map">
-        select pf_code as pfCode,
+        select d.pf_code as pfCode,
                count(*) as total,
-               sum(case when send_status = 1   then 1 else 0 end) as sentCount,
-               sum(case when send_status = 2 then 1 else 0 end) as failedCount
-        from za_sys_message
-        where datetime(create_time) >= datetime('now', 'localtime', 'start of day')
-        group by pf_code
+               sum(case when t.send_status = 1 then 1 else 0 end) as sentCount,
+               sum(case when t.send_status in (2, 3) then 1 else 0 end) as failedCount
+        from za_sys_message t
+        left join za_sys_device d on d.id = t.device_id
+        where datetime(t.create_time) &gt;= datetime('now', 'localtime', 'start of day')
+        group by d.pf_code
     </select>
 
-    <!-- 今日消息按类型统计 -->
     <select id="countTodayByType" resultType="java.util.Map">
         select type, count(*) as total
         from za_sys_message
-        where datetime(create_time) >= datetime('now', 'localtime', 'start of day')
+        where datetime(create_time) &gt;= datetime('now', 'localtime', 'start of day')
         group by type
     </select>
 
-    <!-- 指定平台今日消息按类型统计 -->
     <select id="countTodayByTypeAndPlatform" resultType="java.util.Map">
-        select type, count(*) as total
-        from za_sys_message
-        where datetime(create_time) >= datetime('now', 'localtime', 'start of day')
-          and pf_code = #{pfCode}
-        group by type
+        select t.type as type, count(*) as total
+        from za_sys_message t
+        left join za_sys_device d on d.id = t.device_id
+        where datetime(t.create_time) &gt;= datetime('now', 'localtime', 'start of day')
+          and d.pf_code = #{pfCode}
+        group by t.type
     </select>
 
-    <!-- 近24小时逐小时趋势 -->
     <select id="selectHourlyTrend" resultType="java.util.Map">
         select strftime('%Y-%m-%d %H:00', create_time) as timePoint,
                count(*) as total,
-               sum(case when type = 6 then 1 else 0 end) as alarmCount,
-               sum(case when send_status = 1   then 1 else 0 end) as sentCount,
-               sum(case when send_status = 2 then 1 else 0 end) as failedCount
+               sum(case when type = 'alarm' then 1 else 0 end) as alarmCount,
+               sum(case when send_status = 1 then 1 else 0 end) as sentCount,
+               sum(case when send_status in (2, 3) then 1 else 0 end) as failedCount
         from za_sys_message
-        where datetime(create_time) >= datetime('now', 'localtime', '-24 hours')
+        where datetime(create_time) &gt;= datetime('now', 'localtime', '-24 hours')
         group by strftime('%Y-%m-%d %H:00', create_time)
         order by timePoint
     </select>
 
-    <!-- 指定平台近24小时逐小时趋势 -->
     <select id="selectHourlyTrendByPlatform" resultType="java.util.Map">
-        select strftime('%Y-%m-%d %H:00', create_time) as timePoint,
+        select strftime('%Y-%m-%d %H:00', t.create_time) as timePoint,
                count(*) as total,
-               sum(case when type = 6 then 1 else 0 end) as alarmCount,
-               sum(case when send_status = 1   then 1 else 0 end) as sentCount,
-               sum(case when send_status = 2 then 1 else 0 end) as failedCount
-        from za_sys_message
-        where datetime(create_time) >= datetime('now', 'localtime', '-24 hours')
-          and pf_code = #{pfCode}
-        group by strftime('%Y-%m-%d %H:00', create_time)
+               sum(case when t.type = 'alarm' then 1 else 0 end) as alarmCount,
+               sum(case when t.send_status = 1 then 1 else 0 end) as sentCount,
+               sum(case when t.send_status in (2, 3) then 1 else 0 end) as failedCount
+        from za_sys_message t
+        left join za_sys_device d on d.id = t.device_id
+        where datetime(t.create_time) &gt;= datetime('now', 'localtime', '-24 hours')
+          and d.pf_code = #{pfCode}
+        group by strftime('%Y-%m-%d %H:00', t.create_time)
         order by timePoint
     </select>
 
-    <!-- 今日推送/告警汇总 -->
     <select id="selectTodaySendStats" resultType="java.util.Map">
         select count(*) as total,
-               sum(case when send_status = 1   then 1 else 0 end) as sentCount,
-               sum(case when send_status = 2 then 1 else 0 end) as failedCount,
-               sum(case when type = 6 then 1 else 0 end) as alarmCount,
-               sum(case when type = 6 and (handle_status is null or handle_status = '' or handle_status = 'N') then 1 else 0 end) as unhandledAlarmCount
+               sum(case when send_status = 1 then 1 else 0 end) as sentCount,
+               sum(case when send_status in (2, 3) then 1 else 0 end) as failedCount,
+               sum(case when send_status is null or send_status = 0 then 1 else 0 end) as pendingCount,
+               sum(case when type = 'alarm' then 1 else 0 end) as alarmCount
         from za_sys_message
-        where datetime(create_time) >= datetime('now', 'localtime', 'start of day')
+        where datetime(create_time) &gt;= datetime('now', 'localtime', 'start of day')
     </select>
 
+    <!-- device_add / device_upd / device_del -->
     <select id="selectLatestDeviceSync" resultMap="ZaSysMessageResult">
         select m.id, m.device_id, m.send_status, m.type
         from za_sys_message m
@@ -225,7 +222,7 @@
             <foreach collection="deviceIds" item="id" open="(" separator="," close=")">
                 #{id}
             </foreach>
-              and type in (1, 2, 3)
+              and type in ('device_add', 'device_upd', 'device_del')
             group by device_id
         ) t on m.id = t.id
     </select>
@@ -240,7 +237,6 @@
             #{id}
         </foreach>
     </delete>
-    <!-- SQLite 没有 truncate 语句 -->
     <delete id="purge">
         delete from za_sys_message
     </delete>

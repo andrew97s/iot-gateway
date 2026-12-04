@@ -1,6 +1,5 @@
 package com.zhian.gateway.core.plugin.runtime;
 
-import com.zhian.gateway.core.plugin.PluginCatalog;
 import com.zhian.gateway.sys.domain.ZaPlatformLog;
 import com.zhian.gateway.sys.domain.ZaSysError;
 import com.zhian.gateway.sys.domain.ZaSysPlatform;
@@ -60,8 +59,6 @@ public class PluginHealthMonitor {
     private ISysConfigService configService;
     @Autowired
     private PluginRuntimeRegistry runtimeRegistry;
-    @Autowired
-    private PluginCatalog pluginCatalog;
 
     private volatile long nextSweepAt;
 
@@ -78,9 +75,6 @@ public class PluginHealthMonitor {
         query.setStatus("1");
         List<ZaSysPlatform> enabled = platformService.selectZaSysPlatformList(query);
         for (ZaSysPlatform platform : enabled) {
-            if (pluginCatalog.isExcluded(platform.getCode())) {
-                continue;
-            }
             inspect(platform);
         }
     }

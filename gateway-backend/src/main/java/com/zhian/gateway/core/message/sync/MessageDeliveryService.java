@@ -1,8 +1,7 @@
 package com.zhian.gateway.core.message.sync;
 
 import cn.hutool.core.collection.CollUtil;
-import com.zhian.gateway.common.utils.spring.SpringUtils;
-import com.zhian.gateway.consts.MessageConstants;
+import com.zhian.gateway.core.message.constants.MessageConstants;
 import com.zhian.gateway.core.message.bo.Message;
 import com.zhian.gateway.core.message.bo.MessageEnvelopes;
 import com.zhian.gateway.sys.domain.ZaSysMessage;
@@ -105,8 +104,6 @@ public class MessageDeliveryService {
     /** 重试等待时间的计算方式；单元测试里替换成 0 以免等待真实的退避时间 */
     public volatile IntToLongFunction backoff = RetryPolicy::backoffMillis;
 
-    // ==================== 提交 ====================
-
     /**
      * 提交一次消息处置的结果：记录日志并异步推送上级平台。
      *
@@ -116,13 +113,16 @@ public class MessageDeliveryService {
         if (!prepare(info)) {
             return null;
         }
+
+        // 1. 先记录日志
         List<ZaSysMessage> rows = Collections.emptyList();
         try {
-            rows = messageService.logEach(info);
+            rows = messageService.log(info);
         } catch (Exception e) {
             // 日志库写不进去（磁盘满、库被锁）时消息照常推送，只是没有记录、也无法重试
             log.error("消息日志写入失败，本条消息仍会推送上级平台: {}", e.getMessage());
         }
+        // 2. 再执行推送
         if (rows == null || rows.isEmpty()) {
             for (Message message : info.getMsgList()) {
                 if (message != null) {
@@ -150,7 +150,7 @@ public class MessageDeliveryService {
             return null;
         }
         try {
-            List<ZaSysMessage> rows = messageService.logEach(info);
+            List<ZaSysMessage> rows = messageService.log(info);
             return rows == null || rows.isEmpty() ? null : rows.get(0);
         } catch (Exception e) {
             log.error("消息日志写入失败: {}", e.getMessage());
@@ -182,37 +182,6 @@ public class MessageDeliveryService {
             }
         }
         return submit(info);
-    }
-
-    /**
-     * 级联上来的统一信封已经是 JSON，按原文投递给本机上级，不再改写，也不再向级联回推。
-     */
-    public ZaSysMessage forwardRaw(String envelopeJson) {
-        if (envelopeJson == null || envelopeJson.isEmpty()) {
-            return null;
-        }
-        ProcessInfo info = new ProcessInfo();
-        Date now = new Date();
-        info.setStartTime(now);
-        info.setEndTime(now);
-        info.setContent(envelopeJson);
-        info.setUnifiedContent(envelopeJson);
-        Message shell = new Message();
-        try {
-            com.alibaba.fastjson2.JSONObject obj = com.alibaba.fastjson2.JSON.parseObject(envelopeJson);
-            shell.setType(obj == null ? MessageConstants.MSG_TYPE_EVENT : obj.getString("type"));
-        } catch (Exception ignore) {
-            shell.setType(MessageConstants.MSG_TYPE_EVENT);
-        }
-        info.setMsgList(Collections.singletonList(shell));
-        ZaSysMessage row = null;
-        try {
-            row = messageService.log(info);
-        } catch (Exception e) {
-            log.error("级联消息日志写入失败，仍会推送上级平台: {}", e.getMessage());
-        }
-        dispatch(row == null ? null : row.getId(), envelopeJson);
-        return row;
     }
 
     private boolean prepare(ProcessInfo info) {
@@ -259,7 +228,7 @@ public class MessageDeliveryService {
                 return;
             }
             Integer status = messageService.recordPushResults(rowId, results, retry);
-            if (status == 0) {
+            if (MessageConstants.needsRetry(status)) {
                 scheduleRetry(rowId, attemptsMade, backoff.applyAsLong(attemptsMade));
             }
         } catch (Exception e) {
@@ -332,7 +301,7 @@ public class MessageDeliveryService {
             }
             ZaSysMessage row = messageService.selectZaSysMessageById(entry.messageId);
             // 消息已删除，或已被人工重推成功
-            if (row == null || row.getSendStatus() == 1) {
+            if (row == null || MessageConstants.SEND_SUCCESS.equals(row.getSendStatus())) {
                 return;
             }
             String unified = row.getUnifiedContent();
@@ -359,7 +328,7 @@ public class MessageDeliveryService {
         int restored = 0;
         long stagger = 5000L;
         for (ZaSysMessage row : messageService.selectRecoverCandidates(false, 500)) {
-            int made = row.getRetryCount() == null ? 0 : row.getRetryCount();
+            int made = messageService.failedPushRounds(row.getId());
             if (row.getCreateTime() == null || now - row.getCreateTime().getTime() > RECOVER_FAILED_WINDOW_MILLIS
                     || made >= retryMax) {
                 continue;

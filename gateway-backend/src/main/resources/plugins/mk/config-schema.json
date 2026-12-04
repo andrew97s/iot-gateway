@@ -1,3 +1,0 @@
-[
-  {"code": "heartTimeout", "name": "设备心跳超时时间(小时)", "type": "int", "required": true,"defaultValue":24}
-]

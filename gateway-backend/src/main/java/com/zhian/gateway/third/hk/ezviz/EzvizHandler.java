@@ -16,7 +16,6 @@ import com.zhian.gateway.core.presence.bo.SyncDevice;
 import com.zhian.gateway.core.presence.util.DeviceUtil;
 import com.zhian.gateway.third.hk.ezviz.vo.*;
 import com.zhian.gateway.third.vo.ControlVo;
-import com.zhian.gateway.third.vo.MqMessage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -128,8 +127,6 @@ public class EzvizHandler extends BasePlatformHandler<WebhookReq> {
         // 消息类型
         String type = req.getHeader().getType();
         ZaSysDevice device = null;
-        String msgType = "alarm";
-        MqMessage msg = null;
         switch (type) {
             // 心跳 - 直接忽略
             case MSG_TYPE_API:

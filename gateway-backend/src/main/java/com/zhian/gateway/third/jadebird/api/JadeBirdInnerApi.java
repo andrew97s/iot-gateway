@@ -65,10 +65,10 @@ public class JadeBirdInnerApi
         ZaSysDevice device = MessageUtil.getDevice();
         //记录消息
         if(device != null){
-            zaSysMessageService.log(MessageUtil.getDevice(), monitorMsg.getEvent(), msg, results);
+//            zaSysMessageService.log(MessageUtil.getDevice(), monitorMsg.getEvent(), msg, results);
             MessageUtil.clear();
         }else if(!monitorMsg.getEvent().equalsIgnoreCase(MonitorMsg.Event.HEARTBEAT.name()) && log == 0){
-            zaSysErrorService.log(ZaSysError.TYPE_MQ, jadebirdInnerHandler.getCode(), "消息被忽略", msg);
+//            zaSysErrorService.log(ZaSysError.TYPE_MQ, jadebirdInnerHandler.getCode(), "消息被忽略", msg);
         }
         return R.success();
     }

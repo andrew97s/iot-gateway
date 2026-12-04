@@ -1,5 +1,7 @@
 package com.zhian.gateway.sys.domain;
 
+import cn.hutool.core.util.NumberUtil;
+import cn.hutool.core.util.StrUtil;
 import com.alibaba.fastjson2.JSONObject;
 import com.zhian.gateway.common.annotation.Excel;
 import com.zhian.gateway.common.core.domain.BaseEntity;
@@ -38,29 +40,39 @@ public class ZaSysPlatform extends BaseEntity {
     private String code;
 
     /**
-     * IP
+     * 协议版本
      */
-    @Excel(name = "IP")
-    @ApiModelProperty("IP")
-    private String ip;
+    @ApiModelProperty("协议版本")
+    private String version;
 
     /**
-     * 端口
+     * 对接厂商
      */
-    @Excel(name = "端口")
-    @ApiModelProperty("端口")
-    private Integer port;
+    @ApiModelProperty("对接厂商")
+    private String vendor;
 
     /**
-     * 心跳接口
+     * 对接协议
      */
-    @ApiModelProperty("端口")
-    private String apis;
+    @ApiModelProperty("对接协议")
+    private String protocol;
 
     /**
-     * 配置
+     * 插件能力，逗号分隔
      */
-    @ApiModelProperty("端口")
+    @ApiModelProperty("插件能力")
+    private String capabilities;
+
+    /**
+     * 配置参数 schema（JSON）
+     */
+    @ApiModelProperty("配置参数schema")
+    private String configSchema;
+
+    /**
+     * 配置。连接地址、端口、接口地址都写在这里：ip、port、apis
+     */
+    @ApiModelProperty("配置")
     private String config;
 
     /**
@@ -131,6 +143,14 @@ public class ZaSysPlatform extends BaseEntity {
         return configObject.getInteger(key);
     }
 
+    public Integer getConfigInt(String key , int defaultValue) {
+        if (configObject == null) {
+            return defaultValue;
+        }
+
+        return configObject.getInteger(key);
+    }
+
     /**
      * Gets config boolean.
      *
@@ -143,5 +163,20 @@ public class ZaSysPlatform extends BaseEntity {
         }
 
         return configObject.getBoolean(key);
+    }
+
+    /** 连接地址，取自 config.ip */
+    public String getIp() {
+        return getConfigStr("ip");
+    }
+
+    /** 连接端口，取自 config.port */
+    public Integer getPort() {
+        return getConfigInt("port");
+    }
+
+    /** 接口地址，取自 config.apis */
+    public String getApis() {
+        return getConfigStr("apis");
     }
 }

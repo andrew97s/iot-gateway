@@ -167,10 +167,10 @@ public class JadeBirdDetectorApi
         ZaSysDevice device = MessageUtil.getDevice();
         if(device != null){
             //心跳数据不记录
-            zaSysMessageService.log(device, BoxMsg.TYPE_REGISTER, boxMsg.getMsg(), results);
+//            zaSysMessageService.log(device, BoxMsg.TYPE_REGISTER, boxMsg.getMsg(), results);
             MessageUtil.clear();
         }else if(!boxMsg.getType().equalsIgnoreCase(DetectorMsg.TYPE_HEARTBEAT) &&log == 0){
-            zaSysErrorService.log(ZaSysError.TYPE_MQ, jadebirdDetectorHandler.getCode(), "消息被忽略", boxMsg.getMsg());
+//            zaSysErrorService.log(ZaSysError.TYPE_MQ, jadebirdDetectorHandler.getCode(), "消息被忽略", boxMsg.getMsg());
         }
     }
 

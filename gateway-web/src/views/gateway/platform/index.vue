@@ -15,7 +15,6 @@
         </button>
       </div>
       <div class="plugin-summary-actions">
-        <el-button icon="Upload" size="small" v-hasPermi="['sys:platform:add']" @click="openPackageUpload">安装插件包</el-button>
         <el-button icon="Plus" size="small" type="primary" v-hasPermi="['sys:platform:add']" @click="openInstall">创建实例</el-button>
       </div>
     </div>
@@ -41,7 +40,7 @@
 <!--        />-->
         <el-button icon="Search" type="primary" @click="handleQuery">查询</el-button>
         <el-button icon="Refresh" :loading="loading" @click="loadList">刷新</el-button>
-        <p class="gw-filter-note">插件是厂商接入的最小单元；配置由 plugin.yaml / config-schema 驱动，启停后热生效</p>
+        <p class="gw-filter-note">插件是厂商接入的最小单元；版本、厂商、协议和配置表单保存在平台记录上，启停后热生效</p>
       </div>
     </div>
 
@@ -92,7 +91,7 @@
               <div class="v" :style="{ color: failColor(row) }">
                 {{ (row.state === 'stopped' || row.state === 'installed') && !row.todayMsgCount ? '—' : fmt(row.todayFailCount || row.errCount) }}
               </div>
-              <div class="k">转换失败</div>
+              <div class="k">同步失败</div>
             </div>
           </div>
           <div class="pc-foot">
@@ -162,21 +161,9 @@
       </template>
     </el-dialog>
 
-    <!-- 上传插件包 -->
-    <el-dialog v-model="pkgOpen" append-to-body destroy-on-close title="安装插件包" width="520px">
-      <p class="cfg-hint">上传 zip，需包含 <b>plugin.yaml</b> 与可选 <b>config-schema.json</b>；若类型已有内置 Handler 则可创建并启动实例。</p>
-      <el-upload accept=".zip" :auto-upload="false" drag :limit="1" :on-change="onPkgChange" :on-remove="() => (pkgFile = null)">
-        <div class="el-upload__text">将插件包拖到此处，或 <em>点击选择</em></div>
-      </el-upload>
-      <template #footer>
-        <el-button @click="pkgOpen = false">取消</el-button>
-        <el-button :disabled="!pkgFile" :loading="pkgLoading" type="primary" @click="submitPackage">上传安装</el-button>
-      </template>
-    </el-dialog>
-
     <!-- 配置 -->
     <el-dialog v-model="cfgOpen" append-to-body destroy-on-close :title="cfgTitle" width="720px">
-      <p class="cfg-hint">表单由插件 <b>config-schema</b> 动态渲染；保存后热生效（运行中实例将自动重载）。</p>
+      <p class="cfg-hint">表单由平台记录上的配置参数 schema 渲染；保存后热生效（运行中实例将自动重载）。</p>
       <el-form class="cfg-form" label-position="top" :model="cfgForm" ref="cfgFormRef">
         <div class="cfg-grid">
           <el-form-item
@@ -306,7 +293,6 @@ import {
   listPluginTypes,
   listPluginInstances,
   createPluginInstance,
-  installPluginPackage,
   updatePluginConfig,
   startPluginInstance,
   stopPluginInstance,
@@ -372,7 +358,7 @@ const summaryChips = computed(() => {
 })
 const hasFilter = computed(() => !!(filters.keyword || filters.state || filters.protocol))
 const emptyText = computed(() => {
-  if (!hasFilter.value) return '暂无插件，请先安装插件包或创建实例'
+  if (!hasFilter.value) return '暂无插件，请先创建实例'
   if (filters.state && !filters.keyword && !filters.protocol) return `当前没有「${stateLabel(filters.state)}」的插件`
   return '没有符合条件的插件'
 })
@@ -394,9 +380,6 @@ const installRules = {
 }
 const installRef = ref()
 
-const pkgOpen = ref(false)
-const pkgFile = ref(null)
-const pkgLoading = ref(false)
 
 const cfgOpen = ref(false)
 const cfgTitle = ref('')
@@ -591,27 +574,6 @@ function submitInstall() {
       installing.value = false
     }
   })
-}
-
-function openPackageUpload() {
-  pkgFile.value = null
-  pkgOpen.value = true
-}
-function onPkgChange(file) {
-  pkgFile.value = file?.raw || null
-}
-async function submitPackage() {
-  if (!pkgFile.value) return
-  pkgLoading.value = true
-  try {
-    const res = await installPluginPackage(pkgFile.value)
-    const d = res.data || {}
-    proxy.$modal.msgSuccess(d.runnable ? `插件包 ${d.id} 已安装，可创建实例` : `插件包 ${d.id} 元数据已安装（无内置 Handler，暂不可运行）`)
-    pkgOpen.value = false
-    types.value = (await listPluginTypes()).data || []
-  } finally {
-    pkgLoading.value = false
-  }
 }
 
 async function doSyncDevices(row) {

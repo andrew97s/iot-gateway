@@ -438,6 +438,9 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
      * @return the telemetry payload . telemetry
      */
     protected TelemetryPayload.Telemetry telemetryItem(String code, String name, String value, String unit) {
+      return telemetryItem(code,name,1 ,value,unit);
+    }
+    protected TelemetryPayload.Telemetry telemetryItem(String code, String name , int channel, String value, String unit) {
         if (StrUtil.isBlank(value)) {
             return null;
         }
@@ -448,6 +451,6 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
             type.setName(name);
             type.setUnit(unit);
         }
-        return MessageBuilder.builderTelemetry(type, value, name);
+        return MessageBuilder.builderTelemetry(type, value, name , channel , null, null , null);
     }
 }

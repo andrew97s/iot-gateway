@@ -2,6 +2,8 @@ package com.zhian.gateway.sys.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.zhian.gateway.sys.domain.ZaSysMessage;
+import com.zhian.gateway.sys.domain.vo.ZaSysMessageReq;
+import com.zhian.gateway.sys.domain.vo.ZaSysMessageVo;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -23,7 +25,7 @@ public interface ZaSysMessageMapper extends BaseMapper<ZaSysMessage>
      * @param id 接入消息主键
      * @return 接入消息
      */
-    public ZaSysMessage selectZaSysMessageById(Long id);
+    public ZaSysMessageVo selectZaSysMessageById(Long id);
 
     /**
      * 查询接入消息列表
@@ -31,7 +33,7 @@ public interface ZaSysMessageMapper extends BaseMapper<ZaSysMessage>
      * @param zaSysMessage 接入消息
      * @return 接入消息集合
      */
-    public List<ZaSysMessage> selectZaSysMessageList(ZaSysMessage zaSysMessage);
+    public List<ZaSysMessageVo> selectZaSysMessageList(ZaSysMessageReq zaSysMessage);
 
     /**
      * 查询设备最近的监测消息。

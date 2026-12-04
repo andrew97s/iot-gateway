@@ -5,6 +5,8 @@ import com.zhian.gateway.sys.service.impl.ZaUpstreamService;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysMessage;
 import com.zhian.gateway.sys.domain.ZaSysMessageLog;
+import com.zhian.gateway.sys.domain.vo.ZaSysMessageReq;
+import com.zhian.gateway.sys.domain.vo.ZaSysMessageVo;
 import com.zhian.gateway.core.message.bo.ProcessInfo;
 
 import java.util.List;
@@ -19,35 +21,16 @@ public interface IZaSysMessageService  extends IService<ZaSysMessage>
 {
 
     /**
-     * 快速记录消息
-     *
-     * @param device  设备
-     * @param type    类别
-     * @param content 数据内容
-     * @param results 结果
-     * @return the za sys message
-     */
-    public ZaSysMessage log(ZaSysDevice device, String type, String content, String results);
-
-    /**
-     * Log za sys message.
-     *
-     * @param info the info
-     * @return the za sys message
-     */
-    ZaSysMessage log(ProcessInfo info);
-
-    /**
      * 一次处置里的每条统一消息各落一行。一行一个设备、一个类型。
      *
      * @return 写入的消息行；没有可记录的内容时为空列表
      */
-    java.util.List<ZaSysMessage> logEach(ProcessInfo info);
+    List<ZaSysMessage> log(ProcessInfo info);
 
     /**
      * 回写一次推送的结果：逐上级写推送记录，并按各上级最近一次结果更新消息的推送状态。
      *
-     * @param retry 是否为重推（人工或自动）；重推会累加重试次数
+     * @param retry 是否为重推（人工或自动）。重试次数不落在消息表上，从推送日志里数失败轮次
      * @return 更新后的推送状态 1 成功 / 2 失败；消息已不存在或没有结果时返回 null
      */
     Integer recordPushResults(Long messageId,
@@ -58,6 +41,11 @@ public interface IZaSysMessageService  extends IService<ZaSysMessage>
      * 最近一次推送失败的上级通道编码
      */
     List<String> failedUpstreamCodes(Long messageId);
+
+    /**
+     * 这条消息已经失败过几轮。同一轮里每个失败通道各写一条日志，按失败时间（秒）去重。
+     */
+    int failedPushRounds(Long messageId);
 
     /**
      * 启动恢复用：最近的推送失败消息（pending=false）或尚未推送的消息（pending=true），按主键倒序
@@ -78,7 +66,7 @@ public interface IZaSysMessageService  extends IService<ZaSysMessage>
      * @param zaSysMessage 接入消息
      * @return 接入消息集合 list
      */
-    public List<ZaSysMessage> selectZaSysMessageList(ZaSysMessage zaSysMessage);
+    public List<ZaSysMessageVo> selectZaSysMessageList(ZaSysMessageReq zaSysMessage);
 
     /**
      * 新增接入消息
@@ -179,7 +167,7 @@ public interface IZaSysMessageService  extends IService<ZaSysMessage>
     /**
      * 今日推送/告警汇总
      *
-     * @return {total, sentCount, failedCount, alarmCount, unhandledAlarmCount}
+     * @return {total, sentCount, failedCount, alarmCount}
      */
     java.util.Map<String, Object> selectTodaySendStats();
 
@@ -189,5 +177,5 @@ public interface IZaSysMessageService  extends IService<ZaSysMessage>
      * @param limit 条数
      * @return 告警消息列表
      */
-    List<ZaSysMessage> selectLatestAlarms(int limit);
+    List<ZaSysMessageVo> selectLatestAlarms(int limit);
 }

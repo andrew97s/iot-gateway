@@ -12,7 +12,6 @@ import com.zhian.gateway.core.presence.bo.SyncDevice;
 import com.zhian.gateway.core.presence.util.DeviceUtil;
 import com.zhian.gateway.third.ovi.vo.OviData;
 import com.zhian.gateway.third.vo.ControlVo;
-import com.zhian.gateway.third.vo.MqMessage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -109,30 +108,5 @@ public class OviPlatformHandler extends BasePlatformHandler<Map<String,String>> 
         } else if (StrUtil.isNotBlank(type)) {
             reportAlarm(device, type, "手环告警 " + type, null);
         }
-    }
-
-    private MqMessage.Facility extractFacility(ZaSysDevice device , Map<String,String> request) {
-        MqMessage.Facility facility = new MqMessage.Facility();
-        // 设备名称和编码固定为IMEI编码
-        facility.setCode(device.getCode());
-        facility.setName(device.getName());
-        // 固定为无线设备
-        facility.setWireless(true);
-        // 此处收到消息及代表手环设备为正常在线状态
-        facility.setOnLine(true);
-        facility.setPfCode(getCode());
-        facility.setModel(device.getModel());
-        facility.setType(device.getType());
-        // 设备基础监测数据
-        String signal = request.get("signal");
-        String battery = request.get("battery");
-        if (StrUtil.isNotBlank(signal)) {
-            facility.setRssi(Integer.parseInt(signal));
-        }
-        if (StrUtil.isNotBlank(battery)) {
-            facility.setRssi(Integer.parseInt(battery));
-        }
-
-        return facility;
     }
 }

@@ -18,7 +18,6 @@ import com.zhian.gateway.core.presence.util.DeviceUtil;
 import com.zhian.gateway.third.jadebird.vo.BoxMsg;
 import com.zhian.gateway.third.jadebird.vo.BoxV2AlarmInfo;
 import com.zhian.gateway.third.vo.ControlVo;
-import com.zhian.gateway.third.vo.MqMessage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -166,16 +165,5 @@ public class JadebirdBoxV2Handler extends BasePlatformHandler<BoxMsg> {
         MessageUtil.setDevice(zaSysDevice);
 
         return zaSysDevice;
-    }
-
-    /**
-     * 心跳逻辑
-     *
-     * @param boxMsg the msg
-     */
-    private MqMessage processHeart(BoxMsg boxMsg) {
-        ZaSysDevice zaSysDevice = extractSysDevice(boxMsg);
-
-        return null;
     }
 }

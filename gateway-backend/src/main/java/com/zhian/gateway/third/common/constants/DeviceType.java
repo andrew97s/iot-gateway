@@ -27,6 +27,11 @@ public class DeviceType {
      * 摄像机
      */
     public static final String CAMERA = "camera";
+
+    /**
+     * 铭控VS33C设备
+     */
+    public static final String PUMP_VS33C = "WPCB";
     /**
      * 未识别控制器
      */

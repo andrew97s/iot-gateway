@@ -30,6 +30,26 @@ public class ZaSysDevice extends BaseEntity
     @ApiModelProperty("业务ID")
     private String bizId;
 
+    /** 空值和字面量 null 都视为没有业务 ID，避免详情里显示成 null 字符串 */
+    public String getBizId() {
+        return normalizeBizId(bizId);
+    }
+
+    public void setBizId(String bizId) {
+        this.bizId = normalizeBizId(bizId);
+    }
+
+    private static String normalizeBizId(String bizId) {
+        if (bizId == null) {
+            return null;
+        }
+        String value = bizId.trim();
+        if (value.isEmpty() || "null".equalsIgnoreCase(value) || "undefined".equalsIgnoreCase(value)) {
+            return null;
+        }
+        return value;
+    }
+
     /** 设备类别 */
     @Excel(name = "设备类别")
     @ApiModelProperty("设备类别")
@@ -85,15 +105,4 @@ public class ZaSysDevice extends BaseEntity
 
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
     private Date lastCommTime;
-
-    /** 上级同步展示（非表字段） */
-    @ApiModelProperty(hidden = true)
-    private Integer syncSuccess;
-    @ApiModelProperty(hidden = true)
-    private Integer syncTotal;
-    @ApiModelProperty(hidden = true)
-    private String syncLabel;
-    /** 最近一次设备档案同步消息，供页面打开同步记录 */
-    @ApiModelProperty(hidden = true)
-    private Long syncMessageId;
 }

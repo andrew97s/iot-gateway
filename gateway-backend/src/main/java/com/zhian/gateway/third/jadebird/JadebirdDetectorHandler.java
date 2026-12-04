@@ -26,7 +26,6 @@ import com.zhian.gateway.third.common.vo.DetectorInfo;
 import com.zhian.gateway.third.common.vo.DetectorListInfo;
 import com.zhian.gateway.third.jadebird.vo.DetectorMsg;
 import com.zhian.gateway.third.vo.ControlVo;
-import com.zhian.gateway.third.vo.MqMessage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -95,9 +94,6 @@ public class JadebirdDetectorHandler extends BasePlatformHandler {
             return;
         }
 
-        List<MqMessage> msgList = new ArrayList<>();
-
-        String msgType = null;
         fetchControlDevice(detectorMsg);
         switch (detectorMsg.getType()) {
             case DetectorMsg.TYPE_REGISTER_DEVICE:
@@ -225,7 +221,7 @@ public class JadebirdDetectorHandler extends BasePlatformHandler {
      *
      * @param detectorMsg de
      */
-    private MqMessage processAlarm(DetectorMsg detectorMsg) {
+    private void processAlarm(DetectorMsg detectorMsg) {
         DetectorAlarmInfo alarmInfo = JSONObject.parseObject(detectorMsg.getMsg(), DetectorAlarmInfo.class);
         ZaSysDevice netDetector = MessageUtil.getDevice();
         if (netDetector == null) {
@@ -233,7 +229,7 @@ public class JadebirdDetectorHandler extends BasePlatformHandler {
         }
         if (netDetector == null) {
             log.error("青瞳告警消息处理失败,主机 {} 未注册", alarmInfo.getDeviceId());
-            return null;
+            return;
         }
 
         ZaSysDevice detector = deviceService.selectZaSysDeviceByCode(
@@ -241,7 +237,7 @@ public class JadebirdDetectorHandler extends BasePlatformHandler {
         );
         if (detector == null) {
             log.error("青瞳 {} 探测器 {} 未注册", alarmInfo.getDeviceId(), alarmInfo.getDetectorSn());
-            return null;
+            return;
         }
 
         String typeCode = alarmInfo.getAlarmType().toString();
@@ -251,7 +247,7 @@ public class JadebirdDetectorHandler extends BasePlatformHandler {
         if (!type.isPresent()) {
             String errMsg = String.format("处理青瞳告警失败,告警类型%s未注册!" , typeCode);
             log.error(errMsg);
-            return null;
+            return;
         }
 
         String alarmPic = "";
@@ -270,8 +266,6 @@ public class JadebirdDetectorHandler extends BasePlatformHandler {
         //记录到缓存，反控时可以取消
         cache.setCacheMapValue(CACHE_MAP, "alarm_" + detector.getCode(), alarmInfo);
         MessageUtil.setDevice(detector);
-
-        return null;
     }
 
     /**

@@ -54,7 +54,7 @@ public class ThirdApplicationRunner implements ApplicationRunner {
     @Autowired
     private IZaPlatformLogService zaPlatformLogService;
     @Autowired(required = false)
-    private PluginCatalog pluginCatalog;
+    private PluginManager pluginManager;
     @Autowired
     private PluginRuntimeRegistry runtimeRegistry;
 
@@ -63,9 +63,9 @@ public class ThirdApplicationRunner implements ApplicationRunner {
         for (BasePlatformHandler handler : SpringUtils.getBeanList(BasePlatformHandler.class)) {
             handlerMap.put(handler.getCode(), handler);
         }
-        if (pluginCatalog != null) {
+        if (pluginManager != null) {
             try {
-                pluginCatalog.refresh();
+                pluginManager.refreshDescriptors();
             } catch (Exception e) {
                 log.warn("刷新插件目录失败: {}", e.getMessage());
             }

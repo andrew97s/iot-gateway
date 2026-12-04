@@ -4,16 +4,13 @@ import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONObject;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.consts.MessageConstants;
-import com.zhian.gateway.core.message.bo.DeviceStatePayload;
 import com.zhian.gateway.core.message.bo.GatewayIdentity;
 import com.zhian.gateway.core.message.bo.Message;
 import com.zhian.gateway.core.message.bo.MessageEnvelopes;
-import com.zhian.gateway.core.message.builder.LegacyMessageAdapter;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
 import com.zhian.gateway.sys.domain.ZaAlarmType;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.third.vo.ControlVo;
-import com.zhian.gateway.third.vo.MqMessage;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -23,13 +20,12 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 北向统一消息契约：不同来源（新插件、旧事件模型、反控、设备状态）产出的都是同一种信封。
+ * 北向统一消息契约：告警、设备状态、反控产出的都是同一种信封。
  */
 class MessageContractTest {
 
@@ -148,88 +144,5 @@ class MessageContractTest {
         assertTrue(MessageEnvelopes.split(null).isEmpty());
         assertTrue(MessageEnvelopes.split("  ").isEmpty());
         assertNull(MessageEnvelopes.toStoredJson(Collections.emptyList()));
-    }
-
-    // ---------- 旧事件模型（MqMessage）适配 ----------
-
-    private static MqMessage.Facility facility() {
-        MqMessage.Facility facility = new MqMessage.Facility();
-        facility.setCode("CAM-9");
-        facility.setName("大门摄像机");
-        facility.setType("IPC");
-        facility.setNet("NVR-1");
-        facility.setPfCode("hikvision");
-        facility.setOnLine(true);
-        return facility;
-    }
-
-    @Test
-    void legacyAlarmBecomesTheSameEnvelopeAndKeepsItsId() {
-        MqMessage mq = MqMessage.createAlarm(9L, "hk", facility(), "fielddetection", "{\"raw\":1}", "http://img/a.jpg");
-        mq.setUuid("UUID-1");
-
-        JSONObject json = JSON.parseObject(MessageEnvelopes.toJson(LegacyMessageAdapter.convert(mq, null)));
-
-        assertEnvelope(json, MessageConstants.MSG_TYPE_ALARM);
-        assertEquals("UUID-1", json.getString("id"), "幂等键沿用旧消息的 uuid");
-        assertEquals(mq.getTime().getTime(), json.getLongValue("timestamp"));
-        assertEquals(9L, json.getJSONObject("device").getLongValue("deviceId"));
-        assertEquals("CAM-9", json.getJSONObject("device").getString("code"));
-        assertEquals("1", json.getJSONObject("device").getString("online"));
-        assertEquals("fielddetection", json.getJSONObject("payload").getString("code"));
-        assertEquals("active", json.getJSONObject("payload").getString("state"));
-        assertEquals("http://img/a.jpg", json.getJSONObject("payload").getString("picUrl"));
-    }
-
-    @Test
-    void legacyAlarmCancelBecomesRecoveredState() {
-        MqMessage mq = MqMessage.createAlarm(9L, "hk", facility(), "cancel:误报|fire", null);
-
-        JSONObject payload = JSON.parseObject(MessageEnvelopes.toJson(LegacyMessageAdapter.convert(mq, null)))
-                .getJSONObject("payload");
-
-        assertEquals("fire", payload.getString("code"));
-        assertEquals("recovered", payload.getString("state"));
-        assertEquals("误报", payload.getString("desc"));
-    }
-
-    @Test
-    void legacyBusinessBecomesTelemetryOrRawEvent() {
-        MqMessage.Facility f = facility();
-        f.setRssi(-71);
-        MqMessage withMetrics = MqMessage.createBusiness(9L, "hk", f, "{\"metrics\":{\"pressure\":0.42}}");
-        JSONObject telemetry = JSON.parseObject(MessageEnvelopes.toJson(LegacyMessageAdapter.convert(withMetrics, null)));
-        assertEnvelope(telemetry, MessageConstants.MSG_TYPE_TELEMETRY);
-        assertEquals(2, telemetry.getJSONObject("payload").getJSONArray("telemetries").size());
-        JSONObject rssi = telemetry.getJSONObject("payload").getJSONArray("telemetries").getJSONObject(0);
-        assertEquals("rssi", rssi.getString("code"));
-        assertEquals("-71", rssi.getString("value"));
-
-        // 解析不出监测项时不丢数据：原文透传
-        MqMessage opaque = MqMessage.createBusiness(9L, "hk", facility(), "vendor-binary-frame");
-        JSONObject raw = JSON.parseObject(MessageEnvelopes.toJson(LegacyMessageAdapter.convert(opaque, null)));
-        assertEnvelope(raw, MessageConstants.MSG_TYPE_EVENT);
-        assertEquals("vendor-binary-frame", raw.getJSONObject("payload").getString("raw"));
-    }
-
-    @Test
-    void legacyDeviceEventsMapToDeviceMessageTypes() {
-        MqMessage add = MqMessage.createDevice(9L, "hk", facility(), null);
-        add.setEventType(MqMessage.DEVICE_ADD);
-        assertEquals(MessageConstants.MSG_TYPE_DEVICE_ADD, LegacyMessageAdapter.convert(add, null).getType());
-
-        MqMessage remove = MqMessage.createDevice(9L, "hk", facility(), null);
-        remove.setEventType(MqMessage.DEVICE_REMOVE);
-        assertEquals(MessageConstants.MSG_TYPE_DEVICE_DEL, LegacyMessageAdapter.convert(remove, null).getType());
-
-        MqMessage update = MqMessage.createDevice(9L, "hk", facility(), null);
-        update.setEventType(MqMessage.DEVICE_UPDATE);
-        assertEquals(MessageConstants.MSG_TYPE_DEVICE_UPD, LegacyMessageAdapter.convert(update, null).getType());
-
-        MqMessage offline = MqMessage.createDevice(9L, "hk", facility(), null);
-        offline.setEventType("offline");
-        Message state = LegacyMessageAdapter.convert(offline, null);
-        assertEquals(MessageConstants.MSG_TYPE_DEVICE_OFFLINE, state.getType());
-        assertFalse("1".equals(((DeviceStatePayload) state.getPayload()).getOnline()));
     }
 }

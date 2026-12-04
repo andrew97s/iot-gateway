@@ -19,7 +19,6 @@ import com.zhian.gateway.third.video.vo.LiveQingResult;
 import com.zhian.gateway.third.video.vo.ZaFacility;
 import com.zhian.gateway.third.video.vo.ZaGwatewayResult;
 import com.zhian.gateway.third.vo.ControlVo;
-import com.zhian.gateway.third.vo.MqMessage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpEntity;
@@ -171,7 +170,6 @@ public class LiveQingHandler extends BasePlatformHandler {
             return netDevice;
         }
 
-        MqMessage.Facility facility = new MqMessage.Facility();
         JSONArray list = JSONArray.parseArray(result.getLiveQing().getBody().get(LiveQingConst.FIELD_CHANNELS));
         for (int i = 0; i < list.size(); i++) {
             JSONObject row = list.getJSONObject(i);

@@ -118,10 +118,10 @@ public class JadeBirdBoxV2Api {
         ZaSysDevice device = MessageUtil.getDevice();
         if (device != null) {
             // 此处截取消息内容前2000行
-            messageService.log(MessageUtil.getDevice(), boxMsg.getType(), boxMsg.getMsg(), results);
+//            messageService.log(MessageUtil.getDevice(), boxMsg.getType(), boxMsg.getMsg(), results);
         }
         else if (!boxMsg.getType().equalsIgnoreCase(BoxMsg.TYPE_HEARTBEAT) && log == 0) {
-            errorService.log(ZaSysError.TYPE_MQ, handler.getCode(), "消息被忽略", boxMsg.getMsg());
+//            errorService.log(ZaSysError.TYPE_MQ, handler.getCode(), "消息被忽略", boxMsg.getMsg());
         }
     }
 

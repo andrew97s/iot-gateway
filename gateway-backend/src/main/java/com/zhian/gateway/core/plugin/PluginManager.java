@@ -21,6 +21,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
 
@@ -30,9 +31,6 @@ import java.util.stream.Collectors;
 @Slf4j
 @Service
 public class PluginManager {
-
-    @Autowired
-    private PluginCatalog catalog;
     @Autowired
     private IZaSysPlatformService platformService;
     @Autowired
@@ -45,15 +43,37 @@ public class PluginManager {
     private PluginRuntimeRegistry runtimeRegistry;
     @Autowired
     private PluginHealthMonitor healthMonitor;
+    private final Map<String, PluginDescriptor> descriptors = new ConcurrentHashMap<>();
+
+    public synchronized void refreshDescriptors() {
+        Map<String, PluginDescriptor> next = new ConcurrentHashMap<>();
+        for (String code : ThirdApplicationRunner.getRegisteredPlatforms()) {
+            BasePlatformHandler handler = ThirdApplicationRunner.getHandler(code);
+            if (handler == null) {
+                continue;
+            }
+            PluginDescriptor descriptor = new PluginDescriptor();
+            descriptor.setId(handler.getCode());
+            descriptor.setName(handler.getCode() + " 接入插件");
+            descriptor.setRunnable(true);
+            next.put(descriptor.getId(), descriptor);
+        }
+        descriptors.clear();
+        descriptors.putAll(next);
+        log.info("插件目录已刷新，共 {} 个接入插件类型", descriptors.size());
+    }
 
     public List<PluginDescriptor> listTypes() {
-        catalog.refresh();
-        return catalog.listTypes();
+        refreshDescriptors();
+
+        List<PluginDescriptor> list = new ArrayList<>(descriptors.values());
+        list.sort(Comparator.comparing(PluginDescriptor::getName, Comparator.nullsLast(String::compareTo)));
+        return list;
     }
 
     public PluginDescriptor getType(String pluginId) {
-        catalog.refresh();
-        PluginDescriptor d = catalog.getType(pluginId);
+        refreshDescriptors();
+        PluginDescriptor d = descriptors.get(pluginId);
         if (d == null) {
             throw new ServiceException("插件类型不存在: " + pluginId);
         }
@@ -65,14 +85,13 @@ public class PluginManager {
         Map<String, Map<String, Object>> todayMap = indexByPf(messageService.countTodayByPlatform());
         Map<String, Map<String, Object>> deviceMap = indexDeviceStats();
         List<PluginInstanceView> views = all.stream()
-                .filter(p -> !catalog.isExcluded(resolvePluginId(p)))
                 .map(p -> toView(p, todayMap, deviceMap))
                 .collect(Collectors.toList());
         Set<String> instantiatedTypes = all.stream()
                 .map(PluginManager::resolvePluginId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
-        for (PluginDescriptor descriptor : catalog.listTypes()) {
+        for (PluginDescriptor descriptor : listTypes()) {
             if (!instantiatedTypes.contains(descriptor.getId())) {
                 views.add(toInstalledView(descriptor));
             }
@@ -94,8 +113,8 @@ public class PluginManager {
      * 从已有插件类型安装实例（当前架构：instanceId = pluginId，1:1）
      */
     public PluginInstanceView install(String pluginId, String instanceId, String name, String ip, Integer port) {
-        catalog.refresh();
-        PluginDescriptor type = catalog.getType(pluginId);
+        refreshDescriptors();
+        PluginDescriptor type = getType(pluginId);
         if (type == null) {
             throw new ServiceException("未知插件类型: " + pluginId);
         }
@@ -112,21 +131,23 @@ public class PluginManager {
         }
 
         JSONObject config = new JSONObject();
-        config.put("_pluginType", pluginId);
-        config.put("_vendor", type.getVendor());
-        config.put("_version", type.getVersion());
-        config.put("_capabilities", type.getCapabilities());
-        config.put("protocol", type.getProtocol());
         applySchemaDefaults(type.getConfigSchema(), config);
+        putConfigValue(config, "ip", ip);
+        putConfigValue(config, "port", port);
 
         ZaSysPlatform platform = new ZaSysPlatform();
         platform.setCode(code);
         platform.setName(StringUtils.isNotEmpty(name) ? name : type.getName());
-        platform.setIp(ip);
-        platform.setPort(port);
         platform.setStatus("0");
+        platform.setVersion(type.getVersion());
+        platform.setVendor(type.getVendor());
+        platform.setProtocol(type.getProtocol());
+        platform.setCapabilities(BuiltinPluginMeta.joinCapabilities(type.getCapabilities()));
+        if (type.getConfigSchema() != null && !type.getConfigSchema().isEmpty()) {
+            platform.setConfigSchema(JSON.toJSONString(type.getConfigSchema()));
+        }
         platform.setConfig(config.toJSONString());
-        platform.setRemark("由插件管理安装");
+        platform.setRemark("由插件管理创建");
         platformService.insertZaSysPlatform(platform);
 
         platformLogService.recordByCode(code, ZaPlatformLog.TYPE_OTHER,
@@ -138,22 +159,15 @@ public class PluginManager {
 
     public PluginInstanceView updateConfig(String instanceId, Map<String, Object> body) {
         ZaSysPlatform platform = requireInstance(instanceId);
-        PluginDescriptor type = catalog.getType(resolvePluginId(platform));
+        PluginDescriptor type = getType(resolvePluginId(platform));
 
         JSONObject config = platform.getConfigObject() != null
                 ? new JSONObject(platform.getConfigObject())
                 : new JSONObject();
         if (body != null) {
-            if (body.get("ip") != null) {
-                platform.setIp(String.valueOf(body.get("ip")));
-            }
-            if (body.containsKey("port")) {
-                Object port = body.get("port");
-                platform.setPort(port == null || "".equals(port) ? null : Integer.valueOf(String.valueOf(port)));
-            }
-            if (body.get("apis") != null) {
-                platform.setApis(String.valueOf(body.get("apis")));
-            }
+            putConfigValue(config, "ip", body.get("ip"));
+            putConfigValue(config, "port", body.get("port"));
+            putConfigValue(config, "apis", body.get("apis"));
             if (body.get("remark") != null) {
                 platform.setRemark(String.valueOf(body.get("remark")));
             }
@@ -171,13 +185,7 @@ public class PluginManager {
                 }
             }
         }
-        if (type != null) {
-            config.put("_pluginType", type.getId());
-            config.put("_vendor", type.getVendor());
-            config.put("_version", type.getVersion());
-            config.put("_capabilities", type.getCapabilities());
-            validateRequired(type.getConfigSchema(), config, platform);
-        }
+        validateRequired(schemaOf(platform, type), config);
         platform.setConfig(config.toJSONString());
 
         // 热生效：若已启用则重启
@@ -320,9 +328,6 @@ public class PluginManager {
         if (p == null) {
             throw new ServiceException("插件实例不存在: " + instanceId);
         }
-        if (catalog.isExcluded(resolvePluginId(p))) {
-            throw new ServiceException("该平台不是接入插件实例");
-        }
         return p;
     }
 
@@ -350,7 +355,7 @@ public class PluginManager {
                                       Map<String, Map<String, Object>> todayMap,
                                       Map<String, Map<String, Object>> deviceMap) {
         String pluginId = resolvePluginId(p);
-        PluginDescriptor type = catalog.getType(pluginId);
+        PluginDescriptor type = getType(pluginId);
         Map<String, Object> runtime = ThirdApplicationRunner.getPlatformStats(pluginId);
         // 统计按实例 code 与类型 code 对齐（当前 1:1）
         Map<String, Object> today = todayMap.getOrDefault(p.getCode(), Collections.emptyMap());
@@ -368,27 +373,15 @@ public class PluginManager {
         v.setStatus(p.getStatus());
         v.setConfig(p.getConfigObject() != null ? new LinkedHashMap<>(p.getConfigObject()) : new LinkedHashMap<>());
 
-        if (type != null) {
-            v.setVendor(type.getVendor());
-            v.setProtocol(type.getProtocol());
-            v.setVersion(type.getVersion());
-            v.setCapabilities(type.getCapabilities());
-            v.setConfigSchema(type.getConfigSchema());
-        } else {
-            v.setProtocol(String.valueOf(runtime.getOrDefault("protocol", pluginId)));
-            v.setVersion(metaFromConfig(p, "_version", "—"));
-            v.setVendor(metaFromConfig(p, "_vendor", ""));
-            v.setCapabilities(capsFromConfig(p));
-            Object schema = runtime.get("configSchema");
-            if (schema instanceof List) {
-                @SuppressWarnings("unchecked")
-                List<Map<String, Object>> s = (List<Map<String, Object>>) schema;
-                v.setConfigSchema(s);
-            }
+        v.setVendor(firstNonBlank(p.getVendor(), type == null ? null : type.getVendor()));
+        v.setProtocol(firstNonBlank(p.getProtocol(), type == null ? null : type.getProtocol()));
+        v.setVersion(firstNonBlank(p.getVersion(), type == null ? null : type.getVersion()));
+        List<String> capabilities = BuiltinPluginMeta.parseCapabilities(p.getCapabilities());
+        if (capabilities.isEmpty() && type != null && type.getCapabilities() != null) {
+            capabilities = type.getCapabilities();
         }
-        if (StringUtils.isEmpty(v.getProtocol()) && runtime.get("protocol") != null) {
-            v.setProtocol(String.valueOf(runtime.get("protocol")));
-        }
+        v.setCapabilities(capabilities);
+        v.setConfigSchema(schemaOf(p, type));
 
         PluginRuntimeSnapshot snapshot = runtimeRegistry.get(p.getCode());
         PluginState state;
@@ -471,6 +464,22 @@ public class PluginManager {
         return blob.contains(kw);
     }
 
+    /** 把地址、端口、接口地址写入 config；空值不覆盖已有配置 */
+    private static void putConfigValue(JSONObject config, String key, Object value) {
+        if (config == null || value == null) {
+            return;
+        }
+        String text = String.valueOf(value).trim();
+        if (text.isEmpty() || "null".equalsIgnoreCase(text)) {
+            return;
+        }
+        if ("port".equals(key)) {
+            config.put(key, Integer.valueOf(text));
+            return;
+        }
+        config.put(key, text);
+    }
+
     private void applySchemaDefaults(List<Map<String, Object>> schema, JSONObject config) {
         if (schema == null) {
             return;
@@ -487,7 +496,7 @@ public class PluginManager {
         }
     }
 
-    private void validateRequired(List<Map<String, Object>> schema, JSONObject config, ZaSysPlatform platform) {
+    private void validateRequired(List<Map<String, Object>> schema, JSONObject config) {
         if (schema == null) {
             return;
         }
@@ -500,18 +509,6 @@ public class PluginManager {
                 continue;
             }
             String key = String.valueOf(code);
-            if ("ip".equals(key)) {
-                if (StringUtils.isEmpty(platform.getIp())) {
-                    throw new ServiceException("请填写: " + field.getOrDefault("name", key));
-                }
-                continue;
-            }
-            if ("port".equals(key)) {
-                if (platform.getPort() == null) {
-                    throw new ServiceException("请填写: " + field.getOrDefault("name", key));
-                }
-                continue;
-            }
             Object val = config.get(key);
             if (val == null || String.valueOf(val).trim().isEmpty()) {
                 throw new ServiceException("请填写: " + field.getOrDefault("name", key));
@@ -550,32 +547,22 @@ public class PluginManager {
         return map;
     }
 
-    private String metaFromConfig(ZaSysPlatform p, String key, String def) {
-        if (p.getConfigObject() == null || p.getConfigObject().get(key) == null) {
-            return def;
+    private List<Map<String, Object>> schemaOf(ZaSysPlatform platform, PluginDescriptor type) {
+        List<Map<String, Object>> schema = BuiltinPluginMeta.parseSchema(platform == null ? null : platform.getConfigSchema());
+        if (!schema.isEmpty()) {
+            return schema;
         }
-        return String.valueOf(p.getConfigObject().get(key));
-    }
-
-    @SuppressWarnings("unchecked")
-    private List<String> capsFromConfig(ZaSysPlatform p) {
-        if (p.getConfigObject() == null) {
-            return Collections.emptyList();
-        }
-        Object caps = p.getConfigObject().get("_capabilities");
-        if (caps instanceof List) {
-            List<String> list = new ArrayList<>();
-            for (Object c : (List<?>) caps) {
-                if (c != null) {
-                    list.add(String.valueOf(c));
-                }
-            }
-            return list;
-        }
-        if (caps instanceof String && StringUtils.isNotEmpty((String) caps)) {
-            return Arrays.asList(((String) caps).split("\\s*/\\s*|\\s*,\\s*"));
+        if (type != null && type.getConfigSchema() != null) {
+            return type.getConfigSchema();
         }
         return Collections.emptyList();
+    }
+
+    private static String firstNonBlank(String primary, String fallback) {
+        if (StringUtils.isNotEmpty(primary)) {
+            return primary;
+        }
+        return fallback;
     }
 
     private long toLong(Object v) {

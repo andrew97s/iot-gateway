@@ -7,9 +7,10 @@ import com.zhian.gateway.common.core.page.TableDataInfo;
 import com.zhian.gateway.common.enums.BusinessType;
 import com.zhian.gateway.common.utils.poi.ExcelUtil;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
-import com.zhian.gateway.core.message.MessageCodes;
+import com.zhian.gateway.core.message.constants.MessageConstants;
 import com.zhian.gateway.sys.domain.ZaSysMessage;
-import com.zhian.gateway.sys.domain.ZaSysMessageLog;
+import com.zhian.gateway.sys.domain.vo.ZaSysMessageReq;
+import com.zhian.gateway.sys.domain.vo.ZaSysMessageVo;
 import com.zhian.gateway.sys.domain.ZaSysUpstream;
 import com.zhian.gateway.sys.mapper.ZaSysUpstreamMapper;
 import com.zhian.gateway.sys.service.IZaSysMessageService;
@@ -46,9 +47,9 @@ public class ZaSysMessageController extends BaseController
      */
     @ApiOperation("不分页查询接入消息列表")
     @GetMapping("/select")
-    public R select(ZaSysMessage zaSysMessage)
+    public R select(ZaSysMessageReq zaSysMessage)
     {
-        List<ZaSysMessage> list = zaSysMessageService.selectZaSysMessageList(zaSysMessage);
+        List<ZaSysMessageVo> list = zaSysMessageService.selectZaSysMessageList(zaSysMessage);
         enrichMessages(list);
         return success(list);
     }
@@ -59,10 +60,10 @@ public class ZaSysMessageController extends BaseController
     @ApiOperation("分页查询接入消息列表")
     @PreAuthorize("@ss.hasPermi('sys:message:list')")
     @GetMapping("/list")
-    public TableDataInfo list(ZaSysMessage zaSysMessage)
+    public TableDataInfo list(ZaSysMessageReq zaSysMessage)
     {
         startPage();
-        List<ZaSysMessage> list = zaSysMessageService.selectZaSysMessageList(zaSysMessage);
+        List<ZaSysMessageVo> list = zaSysMessageService.selectZaSysMessageList(zaSysMessage);
         enrichMessages(list);
         return getDataTable(list);
     }
@@ -74,12 +75,12 @@ public class ZaSysMessageController extends BaseController
     @PreAuthorize("@ss.hasPermi('sys:message:export')")
     @Log(title = "接入消息", businessType = BusinessType.EXPORT)
     @PostMapping("/export")
-    public void export(HttpServletResponse response, ZaSysMessage zaSysMessage)
+    public void export(HttpServletResponse response, ZaSysMessageReq zaSysMessage)
     {
         // 与列表页一致：按筛选条件导出，最新的排在前面
         com.github.pagehelper.PageHelper.orderBy("id desc");
-        List<ZaSysMessage> list = zaSysMessageService.selectZaSysMessageList(zaSysMessage);
-        ExcelUtil<ZaSysMessage> util = new ExcelUtil<ZaSysMessage>(ZaSysMessage.class);
+        List<ZaSysMessageVo> list = zaSysMessageService.selectZaSysMessageList(zaSysMessage);
+        ExcelUtil<ZaSysMessageVo> util = new ExcelUtil<ZaSysMessageVo>(ZaSysMessageVo.class);
         util.exportExcel(response, list, "接入消息数据");
     }
 
@@ -92,10 +93,10 @@ public class ZaSysMessageController extends BaseController
     @GetMapping(value = "/{id}")
     public R getInfo(@PathVariable("id") Long id)
     {
-        ZaSysMessage msg = zaSysMessageService.selectZaSysMessageById(id);
+        ZaSysMessage loaded = zaSysMessageService.selectZaSysMessageById(id);
+        ZaSysMessageVo msg = asMessageView(loaded);
         if (msg != null) {
-            List<ZaSysMessageLog> logs = zaSysMessageService.selectPushLogsByMessageId(id);
-            MessageViewHelper.enrich(msg, enabledUpstreamCount(), logs);
+            MessageViewHelper.enrich(msg);
         }
         return success(msg);
     }
@@ -120,7 +121,6 @@ public class ZaSysMessageController extends BaseController
     @PostMapping
     public R add(@RequestBody ZaSysMessage zaSysMessage)
     {
-        zaSysMessage.setCreateBy(getUsername());
         return toAjax(zaSysMessageService.insertZaSysMessage(zaSysMessage));
     }
 
@@ -228,11 +228,15 @@ public class ZaSysMessageController extends BaseController
         } else {
             // 未传 ids：重推最近失败消息（最多 50 条）
             com.github.pagehelper.PageHelper.startPage(1, 50, "id desc");
-            ZaSysMessage q = new ZaSysMessage();
-            q.setSendStatus(2);
-            List<ZaSysMessage> list = zaSysMessageService.selectZaSysMessageList(q);
-            for (ZaSysMessage m : list) {
-                if (MessageCodes.isControl(m.getType())) {
+            ZaSysMessageReq failed = new ZaSysMessageReq();
+            failed.setSendStatus(MessageConstants.SEND_FAILED);
+            List<ZaSysMessageVo> list = new ArrayList<>(zaSysMessageService.selectZaSysMessageList(failed));
+            com.github.pagehelper.PageHelper.startPage(1, 50, "id desc");
+            ZaSysMessageReq part = new ZaSysMessageReq();
+            part.setSendStatus(MessageConstants.SEND_PART_FAILED);
+            list.addAll(zaSysMessageService.selectZaSysMessageList(part));
+            for (ZaSysMessageVo m : list) {
+                if (MessageConstants.isControl(m.getType())) {
                     continue;
                 }
                 if (Boolean.TRUE.equals(zaSysMessageService.retryMessageDetail(m.getId(), codes).get("success"))) {
@@ -248,29 +252,28 @@ public class ZaSysMessageController extends BaseController
         return success(data);
     }
 
-    private void enrichMessages(List<ZaSysMessage> list) {
+    private static ZaSysMessageVo asMessageView(ZaSysMessage loaded) {
+        if (loaded == null) {
+            return null;
+        }
+        if (loaded instanceof ZaSysMessageVo) {
+            return (ZaSysMessageVo) loaded;
+        }
+        ZaSysMessageVo view = new ZaSysMessageVo();
+        org.springframework.beans.BeanUtils.copyProperties(loaded, view);
+        return view;
+    }
+
+    private void enrichMessages(List<ZaSysMessageVo> list) {
         if (list == null || list.isEmpty()) {
             return;
         }
-        int upstreamTotal = enabledUpstreamCount();
-        for (ZaSysMessage msg : list) {
+        for (ZaSysMessageVo msg : list) {
             try {
-                // 逐条查推送日志以得到准确的「x/y 成功」徽标；分页场景每页条数有限
-                List<ZaSysMessageLog> logs = zaSysMessageService.selectPushLogsByMessageId(msg.getId());
-                MessageViewHelper.enrich(msg, upstreamTotal, logs);
+                MessageViewHelper.enrich(msg);
             } catch (Exception e) {
                 // 忽略
             }
-        }
-    }
-
-    private int enabledUpstreamCount() {
-        try {
-            Long cnt = upstreamMapper.selectCount(Wrappers.lambdaQuery(ZaSysUpstream.class)
-                    .eq(ZaSysUpstream::getStatus, ZaSysUpstream.STATUS_ENABLED));
-            return cnt == null ? 0 : cnt.intValue();
-        } catch (Exception e) {
-            return 0;
         }
     }
 

@@ -1,11 +1,8 @@
 package com.zhian.gateway.core.message.bo;
 
-import com.zhian.gateway.common.constant.Constants;
 import com.zhian.gateway.sys.service.impl.ZaUpstreamService;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysPlatform;
-import com.zhian.gateway.third.common.constants.MsgConstants;
-import com.zhian.gateway.third.vo.MqMessage;
 import lombok.Data;
 
 import java.util.Date;
@@ -53,65 +50,5 @@ public class ProcessInfo {
 
     // 各上级平台推送结果（记录消息日志用）
     private List<ZaUpstreamService.UpstreamPushResult> pushResults;
-
-    public static ProcessInfo newInstance(ZaSysDevice device, String content, String type , List<MqMessage> msgList) {
-        if (device == null) {
-            return null;
-        }
-
-        ProcessInfo info = new ProcessInfo();
-        info.setDevice(device);
-        info.setHandleStatus(Constants.YES);
-        info.setHandleResult("OK");
-        info.setType(type);
-        info.setContent(content);
-//        info.setMsgList(msgList);
-        return info;
-    }
-
-    public static ProcessInfo newAlarm(ZaSysDevice device, String content , List<MqMessage> msgList) {
-        if (device == null) {
-            return null;
-        }
-
-        ProcessInfo info = new ProcessInfo();
-        info.setDevice(device);
-        info.setHandleStatus("Y");
-        info.setHandleResult("OK");
-        info.setType(MsgConstants.MSG_TYPE_ALARM);
-        info.setContent(content);
-//        info.setMsgList(msgList);
-        return info;
-    }
-
-    public static ProcessInfo newBusiness(ZaSysDevice device, String content , List<MqMessage> msgList) {
-        if (device == null) {
-            return null;
-        }
-
-        ProcessInfo info = new ProcessInfo();
-        info.setDevice(device);
-        info.setHandleStatus("Y");
-        info.setHandleResult("OK");
-        info.setType(MsgConstants.MSG_TYPE_BUSINESS);
-        info.setContent(content);
-//        info.setMsgList(msgList);
-        return info;
-    }
-
-    public static ProcessInfo newDevice(ZaSysDevice device, String content , List<MqMessage> msgList) {
-        if (device == null) {
-            return null;
-        }
-
-        ProcessInfo info = new ProcessInfo();
-        info.setDevice(device);
-        info.setHandleStatus("Y");
-        info.setHandleResult("ok");
-        info.setType(MsgConstants.MSG_TYPE_DEVICE);
-        info.setContent(content);
-//        info.setMsgList(msgList);
-        return info;
-    }
 
 }

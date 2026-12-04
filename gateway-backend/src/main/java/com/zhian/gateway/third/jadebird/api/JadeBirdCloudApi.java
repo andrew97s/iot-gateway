@@ -66,10 +66,10 @@ public class JadeBirdCloudApi
 
         if(device != null){
             //心跳数据不记录
-            zaSysMessageService.log(MessageUtil.getDevice(), monitorMsg.getEvent(), msg, results);
+//            zaSysMessageService.log(MessageUtil.getDevice(), monitorMsg.getEvent(), msg, results);
             MessageUtil.clear();
         }else if(!monitorMsg.getEvent().equalsIgnoreCase(MonitorMsg.Event.HEARTBEAT.name()) && log == 0){
-            zaSysErrorService.log(ZaSysError.TYPE_MQ, jadebirdCloudHandler.getCode(), "消息被忽略", msg);
+//            zaSysErrorService.log(ZaSysError.TYPE_MQ, jadebirdCloudHandler.getCode(), "消息被忽略", msg);
         }
         return R.success();
     }

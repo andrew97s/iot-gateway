@@ -16,19 +16,20 @@ import com.zhian.gateway.common.utils.ServletUtils;
 import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.common.utils.poi.ExcelUtil;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.github.pagehelper.Page;
 import com.github.pagehelper.PageHelper;
+import org.springframework.beans.BeanUtils;
 import com.zhian.gateway.core.presence.DevicePresenceService;
 import com.zhian.gateway.sys.domain.ZaAlarmType;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
+import com.zhian.gateway.core.message.constants.MessageConstants;
 import com.zhian.gateway.sys.domain.ZaSysMessage;
-import com.zhian.gateway.sys.domain.ZaSysMessageLog;
+import com.zhian.gateway.sys.domain.vo.ZaSysDeviceVo;
 import com.zhian.gateway.sys.domain.ZaSysUpstream;
 import com.zhian.gateway.sys.mapper.ZaAlarmTypeMapper;
-import com.zhian.gateway.sys.mapper.ZaSysMessageLogMapper;
 import com.zhian.gateway.sys.mapper.ZaSysMessageMapper;
 import com.zhian.gateway.sys.mapper.ZaSysUpstreamMapper;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
-import com.zhian.gateway.sys.utils.MessageViewHelper;
 import io.swagger.annotations.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -61,11 +62,11 @@ public class ZaSysDeviceController extends BaseController
     @Autowired
     private ZaSysMessageMapper messageMapper;
     @Autowired
-    private ZaSysMessageLogMapper messageLogMapper;
-    @Autowired
     private ZaAlarmTypeMapper alarmTypeMapper;
     @Autowired
     private DevicePresenceService presenceService;
+    private static final String SYNC_STATUS_SYNCED = "synced";
+    private static final String SYNC_STATUS_UNSYNCED = "unsynced";
 
     /**
      * 不分页查询接入设备列表
@@ -74,7 +75,7 @@ public class ZaSysDeviceController extends BaseController
     @GetMapping("/select")
     public R select(ZaSysDevice zaSysDevice)
     {
-        List<ZaSysDevice> list = deviceService.selectZaSysDeviceList(zaSysDevice);
+        List<ZaSysDeviceVo> list = toDeviceViews(deviceService.selectZaSysDeviceList(zaSysDevice));
         enrichSync(list);
         return success(list);
     }
@@ -92,13 +93,10 @@ public class ZaSysDeviceController extends BaseController
             return listBySyncStatus(zaSysDevice, SYNC_STATUS_SYNCED.equals(syncStatus));
         }
         startPage();
-        List<ZaSysDevice> list = deviceService.selectZaSysDeviceList(zaSysDevice);
+        List<ZaSysDeviceVo> list = toDeviceViews(deviceService.selectZaSysDeviceList(zaSysDevice));
         enrichSync(list);
         return getDataTable(list);
     }
-
-    private static final String SYNC_STATUS_SYNCED = "synced";
-    private static final String SYNC_STATUS_UNSYNCED = "unsynced";
 
     /**
      * 同步筛选同时接受查询参数 syncStatus 和 params[syncStatus]。
@@ -116,18 +114,9 @@ public class ZaSysDeviceController extends BaseController
         return nested == null ? "" : String.valueOf(nested).trim();
     }
 
-    /** 全部上级都推送成功才算已同步，其余（未同步、待同步、失败、部分失败）都算未同步 */
-    static boolean fullySynced(ZaSysDevice device) {
-        if (device == null) {
-            return false;
-        }
-        String label = device.getSyncLabel() == null ? "" : device.getSyncLabel();
-        if (label.contains("失败") || label.contains("未") || label.contains("待")) {
-            return false;
-        }
-        int total = device.getSyncTotal() == null ? 0 : device.getSyncTotal();
-        int success = device.getSyncSuccess() == null ? 0 : device.getSyncSuccess();
-        return total > 0 && success >= total;
+    /** 最近一条档案消息已推送成功才算已同步 */
+    static boolean fullySynced(ZaSysDeviceVo device) {
+        return device != null && "已推送".equals(device.getSyncLabel());
     }
     /** 查询设备最近同步消息时，单次 in 列表的最大长度 */
     private static final int SYNC_QUERY_BATCH = 500;
@@ -141,11 +130,11 @@ public class ZaSysDeviceController extends BaseController
     {
         // 先清掉请求里的分页，否则这里只会拿到当前页，过滤后再分页，两种条件的总数会被压成同一页的条数
         PageHelper.clearPage();
-        List<ZaSysDevice> all = deviceService.selectZaSysDeviceList(query);
+        List<ZaSysDeviceVo> all = toDeviceViews(deviceService.selectZaSysDeviceList(query));
         PageHelper.clearPage();
         enrichSync(all);
-        List<ZaSysDevice> matched = new ArrayList<>();
-        for (ZaSysDevice d : all) {
+        List<ZaSysDeviceVo> matched = new ArrayList<>();
+        for (ZaSysDeviceVo d : all) {
             if (fullySynced(d) == wantSynced) {
                 matched.add(d);
             }
@@ -168,7 +157,7 @@ public class ZaSysDeviceController extends BaseController
         return rspData;
     }
 
-    private void enrichSync(List<ZaSysDevice> list) {
+    private void enrichSync(List<ZaSysDeviceVo> list) {
         if (list == null || list.isEmpty()) {
             return;
         }
@@ -182,13 +171,12 @@ public class ZaSysDeviceController extends BaseController
         }
         // 设备IDS
         List<Long> ids = new ArrayList<>();
-        for (ZaSysDevice d : list) {
+        for (ZaSysDeviceVo d : list) {
             if (d.getId() != null) {
                 ids.add(d.getId());
             }
         }
         Map<Long, ZaSysMessage> latestByDevice = new HashMap<>();
-        Map<Long, List<ZaSysMessageLog>> logsByMessage = new HashMap<>();
         // 没有启用的上级平台时全部显示「未配置上级」，无需再查同步消息
         if (total > 0 && !ids.isEmpty()) {
             PageHelper.clearPage();
@@ -196,28 +184,10 @@ public class ZaSysDeviceController extends BaseController
                 List<Long> batch = ids.subList(start, Math.min(start + SYNC_QUERY_BATCH, ids.size()));
                 try {
                     List<ZaSysMessage> latest = messageMapper.selectLatestDeviceSync(batch);
-                    List<Long> messageIds = new ArrayList<>();
                     if (latest != null) {
                         for (ZaSysMessage msg : latest) {
                             if (msg.getDeviceId() != null && msg.getId() != null) {
                                 latestByDevice.put(msg.getDeviceId(), msg);
-                                messageIds.add(msg.getId());
-                            }
-                        }
-                    }
-                    if (!messageIds.isEmpty()) {
-                        List<ZaSysMessageLog> logs = messageLogMapper.selectByMessageIds(messageIds);
-                        if (logs != null) {
-                            for (ZaSysMessageLog logRow : logs) {
-                                if (logRow.getMessageId() == null) {
-                                    continue;
-                                }
-                                List<ZaSysMessageLog> bucket = logsByMessage.get(logRow.getMessageId());
-                                if (bucket == null) {
-                                    bucket = new ArrayList<>();
-                                    logsByMessage.put(logRow.getMessageId(), bucket);
-                                }
-                                bucket.add(logRow);
                             }
                         }
                     }
@@ -226,27 +196,53 @@ public class ZaSysDeviceController extends BaseController
                 }
             }
         }
-        for (ZaSysDevice d : list) {
+        for (ZaSysDeviceVo d : list) {
             if (total <= 0) {
-                d.setSyncSuccess(0);
-                d.setSyncTotal(0);
                 d.setSyncLabel("未配置上级");
                 continue;
             }
             ZaSysMessage msg = latestByDevice.get(d.getId());
             if (msg == null) {
-                d.setSyncSuccess(0);
-                d.setSyncTotal(total);
                 d.setSyncLabel("未同步");
                 continue;
             }
-            List<ZaSysMessageLog> logs = logsByMessage.get(msg.getId());
-            MessageViewHelper.enrich(msg, total, logs);
             d.setSyncMessageId(msg.getId());
-            d.setSyncSuccess(msg.getSyncSuccess());
-            d.setSyncTotal(msg.getSyncTotal());
-            d.setSyncLabel(msg.getSyncLabel());
+            d.setSyncLabel(syncLabelOf(msg.getSendStatus()));
         }
+    }
+
+    private static String syncLabelOf(Integer sendStatus) {
+        if (MessageConstants.SEND_SUCCESS.equals(sendStatus)) {
+            return "已推送";
+        }
+        if (MessageConstants.SEND_PART_FAILED.equals(sendStatus)) {
+            return "部分失败";
+        }
+        if (MessageConstants.SEND_FAILED.equals(sendStatus)) {
+            return "推送失败";
+        }
+        return "未推送";
+    }
+
+    /** 分页查询要保住 PageHelper 的总数，不能换成普通列表后再交给 getDataTable */
+    private static List<ZaSysDeviceVo> toDeviceViews(List<ZaSysDevice> list) {
+        boolean paged = list instanceof Page;
+        List<ZaSysDeviceVo> views = paged ? new Page<>() : new ArrayList<>();
+        if (paged) {
+            Page<?> src = (Page<?>) list;
+            Page<ZaSysDeviceVo> page = (Page<ZaSysDeviceVo>) views;
+            page.setTotal(src.getTotal());
+            page.setPageNum(src.getPageNum());
+            page.setPageSize(src.getPageSize());
+        }
+        if (list != null) {
+            for (ZaSysDevice device : list) {
+                ZaSysDeviceVo vo = new ZaSysDeviceVo();
+                BeanUtils.copyProperties(device, vo);
+                views.add(vo);
+            }
+        }
+        return views;
     }
 
     /**

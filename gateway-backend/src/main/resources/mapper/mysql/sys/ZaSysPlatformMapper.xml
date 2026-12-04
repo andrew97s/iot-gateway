@@ -8,9 +8,11 @@
         <result property="id"    column="id"    />
         <result property="name"    column="name"    />
         <result property="code"    column="code"    />
-        <result property="ip"    column="ip"    />
-        <result property="port"    column="port"    />
-        <result property="apis"    column="apis"    />
+        <result property="version"    column="version"    />
+        <result property="vendor"    column="vendor"    />
+        <result property="protocol"    column="protocol"    />
+        <result property="capabilities"    column="capabilities"    />
+        <result property="configSchema"    column="config_schema"    />
         <result property="config"    column="config"    />
         <result property="status"    column="status"    />
         <result property="remark"    column="remark"    />
@@ -21,7 +23,7 @@
     </resultMap>
 
     <sql id="selectZaSysPlatformVo">
-        select id, name, code, ip, port, apis, config, status, remark, create_by, create_time, update_by, update_time from za_sys_platform t
+        select id, name, code, version, vendor, protocol, capabilities, config_schema, config, status, remark, create_by, create_time, update_by, update_time from za_sys_platform t
     </sql>
 
     <select id="selectZaSysPlatformList" parameterType="ZaSysPlatform" resultMap="ZaSysPlatformResult">
@@ -48,9 +50,11 @@
             <if test="id != null">id,</if>
             <if test="name != null and name != ''">name,</if>
             <if test="code != null and code != ''">code,</if>
-            <if test="ip != null">ip,</if>
-            <if test="port != null">port,</if>
-            <if test="apis != null">apis,</if>
+            <if test="version != null">version,</if>
+            <if test="vendor != null">vendor,</if>
+            <if test="protocol != null">protocol,</if>
+            <if test="capabilities != null">capabilities,</if>
+            <if test="configSchema != null">config_schema,</if>
             <if test="config != null">config,</if>
             <if test="status != null and status != ''">status,</if>
             <if test="remark != null">remark,</if>
@@ -63,9 +67,11 @@
             <if test="id != null">#{id},</if>
             <if test="name != null and name != ''">#{name},</if>
             <if test="code != null and code != ''">#{code},</if>
-            <if test="ip != null">#{ip},</if>
-            <if test="port != null">#{port},</if>
-            <if test="apis != null">#{apis},</if>
+            <if test="version != null">#{version},</if>
+            <if test="vendor != null">#{vendor},</if>
+            <if test="protocol != null">#{protocol},</if>
+            <if test="capabilities != null">#{capabilities},</if>
+            <if test="configSchema != null">#{configSchema},</if>
             <if test="config != null">#{config},</if>
             <if test="status != null and status != ''">#{status},</if>
             <if test="remark != null">#{remark},</if>
@@ -81,9 +87,11 @@
         <trim prefix="SET" suffixOverrides=",">
             <if test="name != null and name != ''">name = #{name},</if>
             <if test="code != null and code != ''">code = #{code},</if>
-            <if test="ip != null">ip = #{ip},</if>
-            port = #{port},
-            <if test="apis != null">apis = #{apis},</if>
+            <if test="version != null">version = #{version},</if>
+            <if test="vendor != null">vendor = #{vendor},</if>
+            <if test="protocol != null">protocol = #{protocol},</if>
+            <if test="capabilities != null">capabilities = #{capabilities},</if>
+            <if test="configSchema != null">config_schema = #{configSchema},</if>
             <if test="config != null">config = #{config},</if>
             <if test="status != null and status != ''">status = #{status},</if>
             <if test="remark != null">remark = #{remark},</if>
