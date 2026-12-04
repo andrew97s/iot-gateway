@@ -2,7 +2,7 @@ package com.zhian.gateway.third.video.jinzhi;
 
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.core.plugin.PluginHealthResult;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
@@ -46,7 +46,7 @@ public class JinZhiHandler extends BasePlatformHandler<JzMessage> {
     }
 
     @Override
-    public boolean start(ZaSysPlatform platform) {
+    public boolean start(ZaPlugin platform) {
         super.start(platform);
         JzMsgUtil.init(platform);
         JzControlUtil.init(platform);

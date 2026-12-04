@@ -11,7 +11,7 @@ import com.zhian.gateway.common.utils.sign.Md5Utils;
 import com.zhian.gateway.common.utils.spring.SpringUtils;
 import com.zhian.gateway.common.utils.file.TempFileStore;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
 import com.zhian.gateway.third.video.jinzhi.JinZhiHandler;
 import com.zhian.gateway.third.video.jinzhi.JinzhiConst;
@@ -47,13 +47,13 @@ import java.util.concurrent.TimeUnit;
 public class JzControlUtil {
 
     private static IZaSysDeviceService deviceService;
-    private static ZaSysPlatform platform;
+    private static ZaPlugin platform;
     private static RestTemplate restTemplate;
     private static Cache cache;
     // 延迟任务，主要是云台控制使用
     static ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();
 
-    public static void init(ZaSysPlatform platform) {
+    public static void init(ZaPlugin platform) {
         JzControlUtil.platform = platform;
         JzControlUtil.cache = SpringUtils.getBean(Cache.class);
 

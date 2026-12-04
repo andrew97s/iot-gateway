@@ -13,7 +13,7 @@ import com.zhian.gateway.common.exception.ServiceException;
 import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.framework.cache.CaffeineCache;
 import com.zhian.gateway.framework.config.properties.CacheProperties;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.third.jadebird.vo.JaderBirdFacilityV3;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -121,7 +121,7 @@ public class JBV3ApiUtil {
     }
 
 
-    public void start(ZaSysPlatform platform) {
+    public void start(ZaPlugin platform) {
         platform.setConfig(platform.getConfig());
         this.appSecret = platform.getConfigStr("appSecret");
         this.appKey = platform.getConfigStr("appKey");

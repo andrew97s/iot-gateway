@@ -9,7 +9,7 @@ import com.zhian.gateway.consts.MessageConstants;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysError;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.core.plugin.PluginHealthResult;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
@@ -34,14 +34,14 @@ public class RocHandler extends BasePlatformHandler {
     public static final String PLATFORM_NAME = "roc";
     public static final String PROTOCOL_NAME = "roc";
     private static String TARGET_WS_URL = "ws://192.168.1.88"; // 目标 WebSocket 服务器地址
-    public static ZaSysPlatform zaSysPlatform;
+    public static ZaPlugin zaPlugin;
     private static Boolean running = false;
     public static Session commSession;
 
     @Override
-    public boolean start(ZaSysPlatform platform) {
+    public boolean start(ZaPlugin platform) {
         log.info("启动人脸识别服务");
-        RocHandler.zaSysPlatform = platform;
+        RocHandler.zaPlugin = platform;
         if (StringUtils.isNotEmpty(platform.getIp())) {
             TARGET_WS_URL = "ws://" + platform.getIp() + (platform.getPort() == null ? "" : (":" + platform.getPort()));
         }
@@ -100,7 +100,7 @@ public class RocHandler extends BasePlatformHandler {
             sysDevice.setType(PLATFORM_NAME);
             sysDevice.setOnline("1");
             sysDevice.setNet(PLATFORM_NAME);
-            sysDevice.setIp(zaSysPlatform.getIp());
+            sysDevice.setIp(zaPlugin.getIp());
             sysDevice.setCode(RocContext.getInstance().getSerialNum());
             sysDevice.setName(RocContext.context.getDeviceName());
             sysDevice.setPfCode(PLATFORM_NAME);
@@ -108,8 +108,8 @@ public class RocHandler extends BasePlatformHandler {
             deviceService.insertZaSysDevice(sysDevice);
 
             report(MessageBuilder.buildDevice(sysDevice, MessageConstants.MSG_TYPE_DEVICE_ADD, "扫描发现"));
-        } else if (zaSysPlatform.getIp() != null && !zaSysPlatform.getIp().equalsIgnoreCase(sysDevice.getIp())) {
-            sysDevice.setIp(zaSysPlatform.getIp());
+        } else if (zaPlugin.getIp() != null && !zaPlugin.getIp().equalsIgnoreCase(sysDevice.getIp())) {
+            sysDevice.setIp(zaPlugin.getIp());
             deviceService.updateZaSysDevice(sysDevice);
             report(MessageBuilder.buildDevice(sysDevice, MessageConstants.MSG_TYPE_DEVICE_UPD, "IP变更"));
         }

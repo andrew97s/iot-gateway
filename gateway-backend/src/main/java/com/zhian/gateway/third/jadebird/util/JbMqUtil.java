@@ -2,7 +2,7 @@ package com.zhian.gateway.third.jadebird.util;
 
 import com.rabbitmq.client.*;
 import com.zhian.gateway.common.utils.spring.SpringUtils;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.third.utils.RabbitMqUtil;
 import lombok.extern.slf4j.Slf4j;
 
@@ -19,7 +19,7 @@ public class JbMqUtil {
     private static Channel heartChannel;
     private static String mqConnectionKey;
 
-    public static void subscribeMessage(ChannelCallback callback, ZaSysPlatform platform) {
+    public static void subscribeMessage(ChannelCallback callback, ZaPlugin platform) {
         // 关闭原有通道
         RabbitMqUtil.closeQuietly(messsageChannel);
         messsageChannel = null;
@@ -28,7 +28,7 @@ public class JbMqUtil {
         messsageChannel = subscribe(callback, platform, "monitor.src.upload", "za-message");
     }
 
-    public static void subscribeHeart(ChannelCallback callback, ZaSysPlatform platform) {
+    public static void subscribeHeart(ChannelCallback callback, ZaPlugin platform) {
         RabbitMqUtil.closeQuietly(heartChannel);
         heartChannel = null;
         // 重新订阅 , 交换机类型为FANOUT , 队列名称不重要
@@ -51,7 +51,7 @@ public class JbMqUtil {
         return isAlive() ? "RabbitMQ订阅通道正常（" + mqConnectionKey + "）" : "RabbitMQ订阅通道已断开";
     }
 
-    private static Channel subscribe(ChannelCallback callback, ZaSysPlatform platform, String exchange, String queue) {
+    private static Channel subscribe(ChannelCallback callback, ZaPlugin platform, String exchange, String queue) {
         // 连接参数
         String ip = platform.getConfigStr("ip");
         Integer port = platform.getConfigInt("port");

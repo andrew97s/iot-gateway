@@ -5,13 +5,9 @@ export function pluginSummary() {
   return request({ url: '/sys/plugin/summary', method: 'get' })
 }
 
-/** 插件类型目录 */
+/** 已注册插件类型 */
 export function listPluginTypes() {
   return request({ url: '/sys/plugin/types', method: 'get' })
-}
-
-export function getPluginType(pluginId) {
-  return request({ url: '/sys/plugin/types/' + pluginId, method: 'get' })
 }
 
 /** 实例列表 */

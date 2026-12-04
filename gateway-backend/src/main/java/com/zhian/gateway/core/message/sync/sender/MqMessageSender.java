@@ -5,7 +5,7 @@ import com.rabbitmq.client.Connection;
 import com.rabbitmq.client.ShutdownListener;
 import com.zhian.gateway.common.utils.spring.SpringUtils;
 import com.zhian.gateway.sys.domain.ZaSysError;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.sys.service.IZaSysErrorService;
 import com.zhian.gateway.third.utils.RabbitMqUtil;
 import lombok.extern.slf4j.Slf4j;
@@ -47,11 +47,11 @@ public class MqMessageSender implements MessageSender {
     /**
      * The constant platform.
      */
-    private ZaSysPlatform platform;
+    private ZaPlugin platform;
     private String mqConnectionKey;
 
     @Override
-    public boolean start(ZaSysPlatform platform) {
+    public boolean start(ZaPlugin platform) {
         this.platform = platform;
         IZaSysErrorService errorService = SpringUtils.getBean(IZaSysErrorService.class);
         // 初始化MQ连接

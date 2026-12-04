@@ -2,7 +2,7 @@ package com.zhian.gateway.core.message.bo;
 
 import com.zhian.gateway.sys.service.impl.ZaUpstreamService;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import lombok.Data;
 
 import java.util.Date;
@@ -25,7 +25,7 @@ public class ProcessInfo {
     private Date endTime;
 
     // 插件配置
-    private ZaSysPlatform platform;
+    private ZaPlugin platform;
 
     // 设备
     private ZaSysDevice device;

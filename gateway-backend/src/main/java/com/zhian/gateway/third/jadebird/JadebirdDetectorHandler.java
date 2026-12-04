@@ -15,7 +15,7 @@ import com.zhian.gateway.core.message.builder.MessageBuilder;
 import com.zhian.gateway.core.presence.DevicePresenceService;
 import com.zhian.gateway.sys.domain.ZaAlarmType;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.sys.utils.MessageUtil;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;

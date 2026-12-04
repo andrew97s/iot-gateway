@@ -1,7 +1,7 @@
 package com.zhian.gateway.core.plugin;
 
 import com.zhian.gateway.common.core.domain.R;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.third.vo.ControlVo;
 
 /**
@@ -14,7 +14,7 @@ public interface ThirdHandler {
      * @param platform the za sys platform
      * @return the boolean
      */
-    boolean start(ZaSysPlatform platform);
+    boolean start(ZaPlugin platform);
 
     /**
      * 停止对接

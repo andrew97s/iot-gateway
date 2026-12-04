@@ -574,7 +574,7 @@ public class DahuaIccService {
      * @param camera
      * @param cmdValue
      */
-    public void ptz(ZaSysDevice camera, String cmdValue, com.zhian.gateway.sys.domain.ZaSysPlatform platform){
+    public void ptz(ZaSysDevice camera, String cmdValue, com.zhian.gateway.sys.domain.ZaPlugin platform){
 
         String url = "/evo-apigw/admin/API/DMS/Ptz/OperateDirect";
         String[] vs = cmdValue.split(":");

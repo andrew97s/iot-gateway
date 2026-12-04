@@ -8,7 +8,7 @@ import com.zhian.gateway.core.message.builder.MessageBuilder;
 import com.zhian.gateway.third.common.constants.AlarmType;
 import com.zhian.gateway.common.utils.file.FileUtils;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.core.message.bo.ProcessInfo;
 import com.zhian.gateway.third.dahua.vo.DahuaAlarmVo;
@@ -42,7 +42,7 @@ import java.util.List;
 public class DhSdkHandler extends BasePlatformHandler {
     public static final String PLATFORM_NAME = "dhsdk";
     public static final String PROTOCOL_NAME = "dh";
-    public static ZaSysPlatform zaSysPlatform;
+    public static ZaPlugin zaPlugin;
     private static Boolean running = false;
 
     /**
@@ -56,16 +56,16 @@ public class DhSdkHandler extends BasePlatformHandler {
     }
 
     @Override
-    public boolean start(ZaSysPlatform zaSysPlatform) {
-        log.info("启动大华SDK对接插件：{}", zaSysPlatform.getCode());
-        DhSdkHandler.zaSysPlatform = zaSysPlatform;
+    public boolean start(ZaPlugin zaPlugin) {
+        log.info("启动大华SDK对接插件：{}", zaPlugin.getCode());
+        DhSdkHandler.zaPlugin = zaPlugin;
         running = true;
         return running;
     }
 
     @Override
     public boolean stop() {
-        log.info("停止大华{}的相关操作", zaSysPlatform.getCode());
+        log.info("停止大华{}的相关操作", zaPlugin.getCode());
         running = false;
         return true;
     }
@@ -119,7 +119,7 @@ public class DhSdkHandler extends BasePlatformHandler {
     @Override
     public void doHandle(Object msgObj) {
         if (!isAlive()) {
-            log.error("大华{}插件暂时停止", zaSysPlatform.getCode());
+            log.error("大华{}插件暂时停止", zaPlugin.getCode());
             return;
         }
 

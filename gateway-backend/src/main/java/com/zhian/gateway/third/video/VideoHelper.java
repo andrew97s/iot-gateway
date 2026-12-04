@@ -1,6 +1,6 @@
 package com.zhian.gateway.third.video;
 
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.third.video.vo.ZaGwatewayResult;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -19,8 +19,8 @@ public class VideoHelper {
      * 获取已经配置的视频网关
      * @return
      */
-    public ZaGwatewayResult listGateway(ZaSysPlatform zaSysPlatform, String modelName){
-        String api = "http://"+zaSysPlatform.getIp()+":"+zaSysPlatform.getPort()+"/open/gateway/video?modelName="+modelName;
+    public ZaGwatewayResult listGateway(ZaPlugin zaPlugin, String modelName){
+        String api = "http://"+zaPlugin.getIp()+":"+zaPlugin.getPort()+"/open/gateway/video?modelName="+modelName;
         return restTemplate.getForObject(api, ZaGwatewayResult.class);
     }
 }

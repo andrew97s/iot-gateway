@@ -18,7 +18,7 @@ import com.zhian.gateway.sys.domain.ZaAlarmType;
 import com.zhian.gateway.sys.domain.ZaMonitorType;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.core.presence.DevicePresenceService;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.sys.utils.MessageUtil;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
@@ -65,7 +65,7 @@ public class MkHandler extends BasePlatformHandler<Object> {
     private static final int JB_FLAG_PUMP = 16;
 
     @Override
-    public boolean start(ZaSysPlatform platform) {
+    public boolean start(ZaPlugin platform) {
         super.start(platform);
         try {
             MkServer.start(this);
@@ -136,8 +136,7 @@ public class MkHandler extends BasePlatformHandler<Object> {
 
     @Override
     public DeviceSyncInfo syncDeviceStatus() {
-        int count = checkOfflineDevices();
-        return DeviceSyncInfo.success(count);
+        return DeviceSyncInfo.success(0);
     }
 
     private void processV3Msg(MkV3Msg msg) {
@@ -163,18 +162,9 @@ public class MkHandler extends BasePlatformHandler<Object> {
 
     private void extractV3Telemetry(ZaSysDevice device, MkV3Msg msg) {
         List<TelemetryPayload.Telemetry> telemetries = new ArrayList<>();
-        addTelemetry(
-                telemetries,
-                "battery",
-                String.valueOf(msg.getBatteryPercent()),
-                "电池电量", 0, null, null, "%"
-        );
-        addTelemetry(
-                telemetries,
-                "rssi",
-                String.valueOf(msg.getRssi()),
-                "信号强度", 0, null, null, "dBm"
-        );
+        telemetries.add(telemetryItem("battery","电池电量",msg.getBatteryPercent() +"","%"));
+        telemetries.add(telemetryItem("rssi","信号强度",msg.getRssi() +"","dBm"));
+
 
         List<MkV3Value> values = msg.getCurrentValues();
         if (values != null) {
@@ -508,28 +498,6 @@ public class MkHandler extends BasePlatformHandler<Object> {
         return BigDecimal.valueOf(meter).stripTrailingZeros().toPlainString();
     }
 
-    private void pushAlarmIfNeeded(ZaSysDevice device, String alarmCode, String raw) {
-        if (device == null) {
-            return;
-        }
-        String alarmKey = device.getCode() + "_" + alarmCode;
-        Long lastAlarmTime = alarmTimeMap.getOrDefault(alarmKey, 0L);
-        // 同一设备 2小时内不允许出现重复的告警
-        if (lastAlarmTime < DateUtil.offsetHour(new Date(), -2).getTime()) {
-            alarmTimeMap.put(alarmKey, new Date().getTime());
-            Optional<ZaAlarmType> type = typeMappingService.resolveAlarmType(getCode(), alarmCode);
-            if (type.isPresent()) {
-                MsgProcessContext.addMsg(
-                        MessageBuilder.buildAlarm(device, type.get(), type.get().getName(), "")
-                );
-            } else {
-                log.error("铭控告警类型{}未注册!", alarmCode);
-            }
-        } else {
-            log.warn("铭控设备({})在2小时内出现了重复的告警,已忽略!", device.getCode());
-        }
-    }
-
 
     private ZaSysDevice syncJbDevice(MkJBMsg msg) {
         String typeCode = resolveJbType(msg);
@@ -596,37 +564,6 @@ public class MkHandler extends BasePlatformHandler<Object> {
         } catch (Exception e) {
             return null;
         }
-    }
-
-    /**
-     * 超过 60 分钟无报文则离线，由平台定时任务调用 {@link #isAlive()} / {@link #syncDeviceStatus()} 巡检
-     */
-    private int checkOfflineDevices() {
-        ZaSysDevice query = new ZaSysDevice();
-        query.setPfCode(getCode());
-        query.setOnline(DictValue.DEVICE_ONLINE);
-        List<ZaSysDevice> deviceList = deviceService.selectZaSysDeviceList(query);
-        if (deviceList == null || deviceList.isEmpty()) {
-            return 0;
-        }
-        int offlineCount = 0;
-        Date now = new Date();
-        int heartTimeout = heartbeatTimeoutHours();
-        for (ZaSysDevice device : deviceList) {
-            Long lastHeartTime = DeviceUtil.getCommTime(device.getId());
-            if (lastHeartTime == null) {
-                lastHeartTime = statusMap.get(device.getId());
-            }
-            if (lastHeartTime == null) {
-                continue;
-            }
-            if (DateUtil.between(now, new Date(lastHeartTime), DateUnit.HOUR) > heartTimeout) {
-                log.info("铭控设备({})超过{}小时无通讯, 标记为离线", device.getCode() ,heartTimeout);
-                devicePresenceService.heartbeatLost(device, "超过" + heartTimeout + "小时无通讯");
-                offlineCount++;
-            }
-        }
-        return offlineCount;
     }
 
     private int heartbeatTimeoutHours() {

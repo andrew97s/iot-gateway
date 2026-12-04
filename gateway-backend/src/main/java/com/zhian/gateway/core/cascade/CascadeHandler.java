@@ -6,8 +6,8 @@
 //import com.zhian.gateway.common.utils.spring.SpringUtils;
 //import com.zhian.gateway.common.utils.uuid.SnowflakeIdWorker;
 //import com.zhian.gateway.sys.domain.ZaSysDevice;
-//import com.zhian.gateway.sys.domain.ZaSysPlatform;
-//import com.zhian.gateway.sys.service.IZaSysPlatformService;
+//import com.zhian.gateway.sys.domain.ZaPlugin;
+//import com.zhian.gateway.sys.service.IZaPluginService;
 //import com.zhian.gateway.core.plugin.ThirdApplicationRunner;
 //import com.zhian.gateway.core.plugin.ThirdHandler;
 //import com.zhian.gateway.third.vo.ControlVo;
@@ -36,26 +36,26 @@
 //     * The constant PLATFORM_NAME.
 //     */
 //    public static final String PLATFORM_NAME = "cascade";
-//    private static ZaSysPlatform zaSysPlatform;
+//    private static ZaPlugin zaPlugin;
 //    private static Session session;
 //    private final ScheduledExecutorService executorService = Executors.newScheduledThreadPool(1);
 //
 //    /**
 //     * Start boolean.
 //     *
-//     * @param zaSysPlatform the za sys platform
+//     * @param zaPlugin the za sys platform
 //     * @return the boolean
 //     */
-//    public boolean start(ZaSysPlatform zaSysPlatform) {
-//        CascadeHandler.zaSysPlatform = zaSysPlatform;
+//    public boolean start(ZaPlugin zaPlugin) {
+//        CascadeHandler.zaPlugin = zaPlugin;
 //        JSONObject config = null;
-//        if(StringUtils.isEmpty(zaSysPlatform.getConfig())){
+//        if(StringUtils.isEmpty(zaPlugin.getConfig())){
 //            config = new JSONObject();
 //            config.put("id",SnowflakeIdWorker.getInstance().nextId());
-//            zaSysPlatform.setConfig(config.toJSONString());
-//            SpringUtils.getBean(IZaSysPlatformService.class).updateZaSysPlatform(zaSysPlatform);
+//            zaPlugin.setConfig(config.toJSONString());
+//            SpringUtils.getBean(IZaPluginService.class).updateZaPlugin(zaPlugin);
 //        }else{
-//            config = JSONObject.parseObject(zaSysPlatform.getConfig());
+//            config = JSONObject.parseObject(zaPlugin.getConfig());
 //        }
 //        try {
 //            WebSocketContainer container = ContainerProvider.getWebSocketContainer();
@@ -63,7 +63,7 @@
 //            container.setDefaultMaxBinaryMessageBufferSize(10 * 1024 * 1024);
 //            container.setDefaultMaxTextMessageBufferSize(10 * 1024 * 1024);
 //            // 客户端，开启服务端websocket。
-//            String uri = "ws://"+zaSysPlatform.getIp()+":"+zaSysPlatform.getPort()+"/cascade/"+config.getString("id");
+//            String uri = "ws://"+zaPlugin.getIp()+":"+zaPlugin.getPort()+"/cascade/"+config.getString("id");
 //            log.info("连接级联websocket {} ", uri);
 //            session = container.connectToServer(CascadeClientEndpoint.class, URI.create(uri));
 //            keepAlive();
@@ -82,11 +82,11 @@
 //            if(isAlive()){
 //                processMsg("{\"heart\":\"auto\",\"ws\":\"cascade\",\"systime\":"+System.currentTimeMillis()+"}");
 //            }
-//            else if(zaSysPlatform.getStatus().equalsIgnoreCase("1")){
-//                log.error("级联对接已经停止，将重新连接: {}", zaSysPlatform.getIp());
-//                start(zaSysPlatform);
+//            else if(zaPlugin.getStatus().equalsIgnoreCase("1")){
+//                log.error("级联对接已经停止，将重新连接: {}", zaPlugin.getIp());
+//                start(zaPlugin);
 //            }else{
-//                log.error("级联对接未连接: {}", zaSysPlatform.getIp());
+//                log.error("级联对接未连接: {}", zaPlugin.getIp());
 //
 //            }
 //        },1L, 1L, TimeUnit.MINUTES);
@@ -123,8 +123,8 @@
 //        if(session == null){
 //            return R.error("设备不存在");
 //        }
-//        ZaSysPlatform devicePlatform = SpringUtils.getBean(IZaSysPlatformService.class)
-//                .selectZaSysPlatformByCode(zaSysDevice.getPfCode());
+//        ZaPlugin devicePlatform = SpringUtils.getBean(IZaPluginService.class)
+//                .selectZaPluginByCode(zaSysDevice.getPfCode());
 //
 //        return ThirdApplicationRunner.getHandler(devicePlatform.getCode()).control(controlVo);
 //    }

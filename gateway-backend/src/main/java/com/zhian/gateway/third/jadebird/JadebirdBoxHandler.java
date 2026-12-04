@@ -11,7 +11,7 @@ import com.zhian.gateway.consts.AlarmConstants;
 import com.zhian.gateway.consts.DeviceTypeEnum;
 import com.zhian.gateway.core.message.bo.MsgProcessContext;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.sys.utils.MessageUtil;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.core.presence.bo.SyncDevice;
@@ -36,12 +36,12 @@ public class JadebirdBoxHandler extends BasePlatformHandler<BoxMsg> {
     public static final String PLATFORM_NAME = "jbox";
     public static final String CACHE_MAP = "jbox";
     public static final Integer OFFLINE_HOURS = 1;
-    private static ZaSysPlatform zaSysPlatform;
+    private static ZaPlugin zaPlugin;
     private static Boolean running = false;
 
     @Override
-    public boolean start(ZaSysPlatform zaSysPlatform) {
-        JadebirdBoxHandler.zaSysPlatform = zaSysPlatform;
+    public boolean start(ZaPlugin zaPlugin) {
+        JadebirdBoxHandler.zaPlugin = zaPlugin;
         log.info("等待青鸟云盒推送过来的数据");
         running = true;
         return true;
@@ -129,7 +129,7 @@ public class JadebirdBoxHandler extends BasePlatformHandler<BoxMsg> {
                         .name("云盒" + deviceInfo.getIp())
                         .model(deviceInfo.getDeviceModel())
                         .typeCode(DeviceTypeEnum.WCB.getCode())
-                        .pfCode(zaSysPlatform.getCode())
+                        .pfCode(zaPlugin.getCode())
                         .wireless("0")
                         .ip(deviceInfo.getIp())
                         .remark(JSONObject.toJSONString(deviceInfo)).build();
@@ -181,7 +181,7 @@ public class JadebirdBoxHandler extends BasePlatformHandler<BoxMsg> {
                 .name("云盒" + deviceInfo.getIp())
                 .model(deviceInfo.getDeviceModel())
                 .typeCode(DeviceTypeEnum.WCB.getCode())
-                .pfCode(zaSysPlatform.getCode())
+                .pfCode(zaPlugin.getCode())
                 .wireless("0")
                 .heartbeat(Constants.YES)
                 .heartbeatTimeoutSec(3600)

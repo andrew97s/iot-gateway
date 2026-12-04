@@ -2,7 +2,7 @@ package com.zhian.gateway.core.message.bo;
 
 import com.alibaba.fastjson2.JSON;
 import com.zhian.gateway.common.utils.spring.SpringUtils;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
 import lombok.extern.slf4j.Slf4j;
 
@@ -82,7 +82,7 @@ public class MsgProcessContext {
         return processInfo == null ? null : processInfo.getMsgList();
     }
 
-    public static ProcessInfo start(Object source, ZaSysPlatform platform) {
+    public static ProcessInfo start(Object source, ZaPlugin platform) {
         ProcessInfo process = new ProcessInfo();
 
         process.setStartTime(new Date());

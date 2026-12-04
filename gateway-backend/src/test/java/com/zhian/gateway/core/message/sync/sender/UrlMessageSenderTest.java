@@ -2,7 +2,7 @@ package com.zhian.gateway.core.message.sync.sender;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -84,7 +84,7 @@ class UrlMessageSenderTest {
     }
 
     private static UrlMessageSender sender(String configJson) {
-        ZaSysPlatform platform = new ZaSysPlatform();
+        ZaPlugin platform = new ZaPlugin();
         platform.setConfig(configJson);
         return new UrlMessageSender(platform);
     }

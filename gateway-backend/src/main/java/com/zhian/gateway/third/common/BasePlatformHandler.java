@@ -14,7 +14,7 @@ import com.zhian.gateway.core.message.builder.MessageBuilder;
 import com.zhian.gateway.sys.domain.ZaAlarmType;
 import com.zhian.gateway.sys.domain.ZaMonitorType;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
 import com.zhian.gateway.sys.service.IZaSysErrorService;
 import com.zhian.gateway.core.presence.DevicePresenceService;
@@ -63,7 +63,7 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
 
     public volatile boolean running = false;
 
-    protected volatile ZaSysPlatform platform;
+    protected volatile ZaPlugin platform;
     /**
      * 最近一次收到厂商消息的时间，仅用于健康状态说明。
      */
@@ -91,7 +91,7 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
     }
 
     @Override
-    public boolean start(ZaSysPlatform platform) {
+    public boolean start(ZaPlugin platform) {
         this.platform = platform;
         running = true;
         return running;
@@ -100,7 +100,7 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
     /**
      * 当前插件实例绑定的平台配置，供同进程里的对接服务读取。  @return  the za sys platform
      */
-    public ZaSysPlatform currentPlatform() {
+    public ZaPlugin currentPlatform() {
         return platform;
     }
 

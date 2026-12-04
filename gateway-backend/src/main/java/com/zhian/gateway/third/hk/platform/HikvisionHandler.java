@@ -18,7 +18,7 @@ import com.zhian.gateway.core.message.bo.MsgProcessContext;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysError;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
 import com.zhian.gateway.third.common.constants.DeviceType;
@@ -67,9 +67,9 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
      */
     public static final Integer PAGE_SIZE = 100;
     /**
-     * The constant zaSysPlatform.
+     * The constant zaPlugin.
      */
-    private static ZaSysPlatform zaSysPlatform;
+    private static ZaPlugin zaPlugin;
     /**
      * The Artemis config.
      */
@@ -79,8 +79,8 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
 
 
     @Override
-    public boolean start(ZaSysPlatform platform) {
-        HikvisionHandler.zaSysPlatform = platform;
+    public boolean start(ZaPlugin platform) {
+        HikvisionHandler.zaPlugin = platform;
         artemisConfig = new ArtemisConfig();
         artemisConfig.setHost(platform.getIp()); //平台（nginx）IP 和端口
         artemisConfig.setAppKey(platform.getConfigStr("key")); //合作方 key
@@ -304,7 +304,7 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
      *
      * @param platform platform
      */
-    private void trySubscribe(ZaSysPlatform platform) {
+    private void trySubscribe(ZaPlugin platform) {
         if (Constants.NO.equals(platform.getConfigStr("needSub", Constants.NO))) {
             return;
         }
@@ -351,9 +351,9 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
         Map<String, Object> params = new HashMap<>();
         params.put("cameraIndexCode", device.getCode());
         // 码流类型0:主码流 1:子码流 2:第三码流 ， 默认为主码流
-        params.put("streamType", zaSysPlatform.getConfigStr("streamType", "1"));
+        params.put("streamType", zaPlugin.getConfigStr("streamType", "1"));
         // 协议-使用ws
-        params.put("protocol", HikvisionHandler.zaSysPlatform.getConfigStr("protocol", "ws"));
+        params.put("protocol", HikvisionHandler.zaPlugin.getConfigStr("protocol", "ws"));
         try {
             HikUrlResult result = request("/api/video/v2/cameras/previewURLs", params, HikUrlResult.class);
             if (result.isSuccess()) {
@@ -379,7 +379,7 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
     private R fetchPlayback(ZaSysDevice device, ControlVo controlVo) {
         Map<String, Object> params = new HashMap<>();//post 请求的查询参数
         params.put("cameraIndexCode", device.getCode());
-        params.put("protocol", HikvisionHandler.zaSysPlatform.getConfigStr("protocol", "ws"));
+        params.put("protocol", HikvisionHandler.zaPlugin.getConfigStr("protocol", "ws"));
         String[] vs = controlVo.getValue().split("_");
         //2017-06-15T00:00:00.000+08:00
         params.put("beginTime", vs[0]);
@@ -480,7 +480,7 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
             HikUrlResult result = request("/api/video/v1/ptzs/controlling", params, HikUrlResult.class);
             if (result.isSuccess()) {
                 //设置延迟停止
-                String ptzDelay = zaSysPlatform.getConfigStr("ptzDelay", "3");
+                String ptzDelay = zaPlugin.getConfigStr("ptzDelay", "3");
                 executor.schedule(() -> {
                     try {
                         params.put("action", 1);
@@ -506,8 +506,8 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
     private void addGateway() {
         ZaSysDevice dc = deviceService.selectZaSysDeviceByCode(GATE_WAY_NET_CODE, GATE_WAY_NET_CODE);
         if (dc != null) {
-            if (zaSysPlatform.getIp() != null && !zaSysPlatform.getIp().equalsIgnoreCase(dc.getIp())) {
-                dc.setIp(zaSysPlatform.getIp());
+            if (zaPlugin.getIp() != null && !zaPlugin.getIp().equalsIgnoreCase(dc.getIp())) {
+                dc.setIp(zaPlugin.getIp());
                 deviceService.updateZaSysDevice(dc);
                 report(MessageBuilder.buildDevice(dc, MessageConstants.MSG_TYPE_DEVICE_UPD, "海康平台地址变更"));
             }
@@ -521,9 +521,9 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
             dc.setModel("海康安防平台");
             dc.setOnline("1");
             dc.setWireless("0");
-            dc.setName("海康安防平台 " + zaSysPlatform.getIp());
+            dc.setName("海康安防平台 " + zaPlugin.getIp());
             dc.setPfCode(PLATFORM_NAME);
-            dc.setIp(zaSysPlatform.getIp());
+            dc.setIp(zaPlugin.getIp());
             dc.setOnline("1");
             deviceService.insertZaSysDevice(dc);
             // 同步网关设备状态

@@ -2,9 +2,9 @@
 <!DOCTYPE mapper
         PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.zhian.gateway.sys.mapper.ZaSysPlatformMapper">
+<mapper namespace="com.zhian.gateway.sys.mapper.ZaPluginMapper">
 
-    <resultMap type="ZaSysPlatform" id="ZaSysPlatformResult">
+    <resultMap type="ZaPlugin" id="ZaPluginResult">
         <result property="id"    column="id"    />
         <result property="name"    column="name"    />
         <result property="code"    column="code"    />
@@ -22,7 +22,7 @@
         <result property="updateTime"    column="update_time"    />
     </resultMap>
 
-    <sql id="selectZaSysPlatformVo">
+    <sql id="selectZaPluginVo">
         select id,
                name,
                code,
@@ -38,11 +38,11 @@
                create_time,
                update_by,
                update_time
-        from za_sys_platform t
+        from za_plugin t
     </sql>
 
-    <select id="selectZaSysPlatformList" parameterType="ZaSysPlatform" resultMap="ZaSysPlatformResult">
-        <include refid="selectZaSysPlatformVo"/>
+    <select id="selectZaPluginList" parameterType="ZaPlugin" resultMap="ZaPluginResult">
+        <include refid="selectZaPluginVo"/>
         <where>
             <if test="name != null  and name != ''"> and t.name like ('%' ||  #{name} || '%' )</if>
             <if test="code != null  and code != ''"> and t.code = #{code}</if>
@@ -50,17 +50,17 @@
         </where>
     </select>
 
-    <select id="selectZaSysPlatformById" parameterType="Long" resultMap="ZaSysPlatformResult">
-        <include refid="selectZaSysPlatformVo"/>
+    <select id="selectZaPluginById" parameterType="Long" resultMap="ZaPluginResult">
+        <include refid="selectZaPluginVo"/>
         where t.id = #{id}
     </select>
-    <select id="selectZaSysPlatformByCode" parameterType="String" resultMap="ZaSysPlatformResult">
-        <include refid="selectZaSysPlatformVo"/>
+    <select id="selectZaPluginByCode" parameterType="String" resultMap="ZaPluginResult">
+        <include refid="selectZaPluginVo"/>
         where t.code = #{code}
     </select>
 
-    <insert id="insertZaSysPlatform" parameterType="ZaSysPlatform">
-        insert into za_sys_platform
+    <insert id="insertZaPlugin" parameterType="ZaPlugin">
+        insert into za_plugin
         <trim prefix="(" suffix=")" suffixOverrides=",">
             <if test="id != null">id,</if>
             <if test="name != null and name != ''">name,</if>
@@ -97,8 +97,8 @@
         </trim>
     </insert>
 
-    <update id="updateZaSysPlatform" parameterType="ZaSysPlatform">
-        update za_sys_platform
+    <update id="updateZaPlugin" parameterType="ZaPlugin">
+        update za_plugin
         <trim prefix="SET" suffixOverrides=",">
             <if test="name != null and name != ''">name = #{name},</if>
             <if test="code != null and code != ''">code = #{code},</if>
@@ -118,12 +118,12 @@
         where id = #{id}
     </update>
 
-    <delete id="deleteZaSysPlatformById" parameterType="Long">
-        delete from za_sys_platform where id = #{id}
+    <delete id="deleteZaPluginById" parameterType="Long">
+        delete from za_plugin where id = #{id}
     </delete>
 
-    <delete id="deleteZaSysPlatformByIds" parameterType="String">
-        delete from za_sys_platform where id in
+    <delete id="deleteZaPluginByIds" parameterType="String">
+        delete from za_plugin where id in
         <foreach item="id" collection="array" open="(" separator="," close=")">
             #{id}
         </foreach>

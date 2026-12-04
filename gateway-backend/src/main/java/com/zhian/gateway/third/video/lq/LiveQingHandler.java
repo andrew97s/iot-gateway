@@ -8,7 +8,7 @@ import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.common.utils.sign.Md5Utils;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysError;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
 import com.zhian.gateway.core.presence.bo.SyncDevice;
@@ -39,7 +39,7 @@ import java.util.concurrent.TimeUnit;
 public class LiveQingHandler extends BasePlatformHandler {
     public static final String PLATFORM_NAME = "liveqing";
     public static final String CACHE_MAP = "lq:";
-    private static ZaSysPlatform zaSysPlatform;
+    private static ZaPlugin zaPlugin;
 
     @Autowired
     private RestTemplate restTemplate;
@@ -48,9 +48,9 @@ public class LiveQingHandler extends BasePlatformHandler {
     private VideoHelper videoHelper;
 
     @Override
-    public boolean start(ZaSysPlatform zaSysPlatform) {
+    public boolean start(ZaPlugin zaPlugin) {
         log.info("登录视频网关");
-        LiveQingHandler.zaSysPlatform = zaSysPlatform;
+        LiveQingHandler.zaPlugin = zaPlugin;
         isAlive();
         running = true;
         return true;
@@ -78,7 +78,7 @@ public class LiveQingHandler extends BasePlatformHandler {
         }
         ZaFacility[] gatewayList = null;
         try {
-            ZaGwatewayResult result = videoHelper.listGateway(zaSysPlatform, LiveQingConst.MODEL_NAME);
+            ZaGwatewayResult result = videoHelper.listGateway(zaPlugin, LiveQingConst.MODEL_NAME);
             if (result == null || !result.isSuccess() || result.getData() == null || result.getData().length == 0) {
                 log.info("没有查询到已注册网关");
             } else {
@@ -300,7 +300,7 @@ public class LiveQingHandler extends BasePlatformHandler {
     @Override
     public void doHandle(Object msgObj) {
         if (!isAlive()) {
-            log.error("视频网关{}插件暂时停止", zaSysPlatform.getCode());
+            log.error("视频网关{}插件暂时停止", zaPlugin.getCode());
         } else {
             log.info("收到消息： {}", msgObj);
         }

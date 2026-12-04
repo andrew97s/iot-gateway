@@ -5,10 +5,10 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.zhian.gateway.common.utils.DateUtils;
 import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.sys.domain.ZaPlatformLog;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.sys.mapper.ZaPlatformLogMapper;
 import com.zhian.gateway.sys.service.IZaPlatformLogService;
-import com.zhian.gateway.sys.service.IZaSysPlatformService;
+import com.zhian.gateway.sys.service.IZaPluginService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -33,7 +33,7 @@ public class ZaPlatformLogServiceImpl
     private static final int CONTENT_MAX = 60000;
 
     @Autowired
-    private IZaSysPlatformService zaSysPlatformService;
+    private IZaPluginService zaPluginService;
 
     @Override
     public List<ZaPlatformLog> selectByPlatformId(Long platformId) {
@@ -50,7 +50,7 @@ public class ZaPlatformLogServiceImpl
         if (StringUtils.isEmpty(platformCode)) {
             return;
         }
-        ZaSysPlatform p = zaSysPlatformService.selectZaSysPlatformByCode(platformCode);
+        ZaPlugin p = zaPluginService.selectZaPluginByCode(platformCode);
         if (p == null || p.getId() == null) {
             log.warn("recordByCode skip: platform not found code={}", platformCode);
             return;

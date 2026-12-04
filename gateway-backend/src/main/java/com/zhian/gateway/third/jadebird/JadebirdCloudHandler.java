@@ -8,7 +8,7 @@ import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.core.message.bo.Message;
 import com.zhian.gateway.core.message.bo.MsgProcessContext;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
 import com.zhian.gateway.sys.utils.MessageUtil;
 import com.zhian.gateway.third.common.BasePlatformHandler;
@@ -37,9 +37,9 @@ public class JadebirdCloudHandler extends BasePlatformHandler {
     private IZaSysDeviceService deviceService;
 
     @Override
-    public boolean start(ZaSysPlatform zaSysPlatform) {
-        super.start(zaSysPlatform);
-        JB_API = new JBApiUtil(zaSysPlatform);
+    public boolean start(ZaPlugin zaPlugin) {
+        super.start(zaPlugin);
+        JB_API = new JBApiUtil(zaPlugin);
         log.info("等待青鸟云平台推送过来的数据");
         return true;
     }
@@ -116,7 +116,7 @@ public class JadebirdCloudHandler extends BasePlatformHandler {
         MsgProcessContext.addMsg(msgList);
     }
 
-    private int syncAllIfNeeded(ZaSysPlatform platform, int currentPage) {
+    private int syncAllIfNeeded(ZaPlugin platform, int currentPage) {
         HashMap<String, Object> params = new HashMap<>();
         params.put("pageNum", currentPage);
         params.put("pageSize", 400);

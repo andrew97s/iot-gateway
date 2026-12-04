@@ -80,8 +80,8 @@ public class RocMessageHandler implements MessageHandler.Whole<String> {
         push.put("Auth", 0);
         push.put("Enable", true);
         push.put("HeartInterval", 60);
-        push.put("Username", RocHandler.zaSysPlatform.getConfigStr("username", "admin"));
-        push.put("Password", RocHandler.zaSysPlatform.getConfigStr("password", "123456"));
+        push.put("Username", RocHandler.zaPlugin.getConfigStr("username", "admin"));
+        push.put("Password", RocHandler.zaPlugin.getConfigStr("password", "123456"));
         push.put("ServerAddr", "http://" + ip + ":9200/");
         RocMsg req = RocMsg.create(RocConstants.METHOD_PUT, RocConstants.URI_SET_PUSH);
         req.setBody(Collections.singletonMap("HttpPushCfg", push));

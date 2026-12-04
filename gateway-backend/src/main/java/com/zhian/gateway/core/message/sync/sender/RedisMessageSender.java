@@ -1,7 +1,7 @@
 package com.zhian.gateway.core.message.sync.sender;
 
 import com.zhian.gateway.common.utils.StringUtils;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.RedisURI;
 import io.lettuce.core.api.StatefulRedisConnection;
@@ -29,7 +29,7 @@ public class RedisMessageSender implements MessageSender {
     private String queueName = CACHE_QUEUE_NAME;
 
     @Override
-    public boolean start(ZaSysPlatform platform) {
+    public boolean start(ZaPlugin platform) {
         String host = platform.getConfigStr("ip", "127.0.0.1");
         String port = platform.getConfigStr("port", "6379");
         String password = platform.getConfigStr("password");

@@ -12,7 +12,7 @@ import java.util.Map;
 @Data
 public class PluginInstanceView {
     private Long id;
-    /** 实例编码（当前与插件类型 1:1，即 za_sys_platform.code） */
+    /** 实例编码，当前与插件类型一对一，即 ZaPlugin.code */
     private String instanceId;
     private String pluginId;
     private String name;

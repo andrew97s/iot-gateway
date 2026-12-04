@@ -9,7 +9,7 @@ import com.zhian.gateway.core.message.bo.MsgProcessContext;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
 import com.zhian.gateway.sys.domain.ZaAlarmType;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.sys.service.TypeMappingService;
 import com.zhian.gateway.sys.utils.MessageUtil;
 import com.zhian.gateway.third.common.BasePlatformHandler;
@@ -46,17 +46,17 @@ public class JadebirdBoxV2Handler extends BasePlatformHandler<BoxMsg> {
      */
     public static final Integer OFFLINE_HOURS = 1;
     /**
-     * The constant zaSysPlatform.
+     * The constant zaPlugin.
      */
-    private static ZaSysPlatform zaSysPlatform;
+    private static ZaPlugin zaPlugin;
     /**
      * The constant running.
      */
     private static Boolean running = false;
 
     @Override
-    public boolean start(ZaSysPlatform zaSysPlatform) {
-        JadebirdBoxV2Handler.zaSysPlatform = zaSysPlatform;
+    public boolean start(ZaPlugin zaPlugin) {
+        JadebirdBoxV2Handler.zaPlugin = zaPlugin;
         log.info("等待青鸟云盒-V2推送过来的数据");
         running = true;
         return true;
@@ -155,7 +155,7 @@ public class JadebirdBoxV2Handler extends BasePlatformHandler<BoxMsg> {
                 .name("云盒V2-" + (boxInfo.getIp()))
                 .model("JBF-ZA-B1")
                 .typeCode(DeviceTypeEnum.WCB.getCode())
-                .pfCode(zaSysPlatform.getCode())
+                .pfCode(zaPlugin.getCode())
                 .wireless("0")
                 .ip(boxInfo.getIp())
                 .remark(JSONObject.toJSONString(boxInfo)).build();

@@ -406,11 +406,10 @@ const consoleLogs = ref([])
 const logKeyword = ref('')
 const logLevel = ref()
 
-const runnableTypes = computed(() => (types.value || []).filter((t) => t.runnable))
 const runnableTypeOptions = computed(() =>
-  (runnableTypes.value || []).map((t) => ({
-    value: t.id,
-    label: `${t.name}（${t.id}）`,
+  (types.value || []).map((t) => ({
+    value: t.code,
+    label: `${t.name}（${t.code}）`,
     name: t.name,
     protocol: t.protocol,
     version: t.version
@@ -550,9 +549,9 @@ async function openInstallFor(row) {
   }
   installOpen.value = true
 }
-function onTypePicked(id) {
-  const t = types.value.find((x) => x.id === id)
-  installForm.value.instanceId = id
+function onTypePicked(code) {
+  const t = types.value.find((x) => x.code === code)
+  installForm.value.instanceId = code
   if (t) installForm.value.name = t.name
 }
 function submitInstall() {

@@ -37,7 +37,7 @@ import java.util.*;
 public class JadebirdCloudV3Handler extends BasePlatformHandler {
     public static final String PLATFORM_NAME = "jbV3";
     public static final String PROTOCOL_NAME = "jbV3";
-    private static ZaSysPlatform zaSysPlatform;
+    private static ZaPlugin zaPlugin;
     private static Boolean running = false;
     public static final String CACHE_MAP = "jb-cloud";
 
@@ -48,9 +48,9 @@ public class JadebirdCloudV3Handler extends BasePlatformHandler {
     private Cache cache;
 
     @Override
-    public boolean start(ZaSysPlatform zaSysPlatform) {
-        JadebirdCloudV3Handler.zaSysPlatform = zaSysPlatform;
-        jbv3ApiUtil.start(zaSysPlatform);
+    public boolean start(ZaPlugin zaPlugin) {
+        JadebirdCloudV3Handler.zaPlugin = zaPlugin;
+        jbv3ApiUtil.start(zaPlugin);
         log.info("青鸟云V3服务启动成功");
         running = true;
         return true;
@@ -269,7 +269,7 @@ public class JadebirdCloudV3Handler extends BasePlatformHandler {
                     .net(net)
                     //.model(mf.getFacilitiesModel())
                     .typeCode(typeCode)
-                    .pfCode(zaSysPlatform.getCode())
+                    .pfCode(zaPlugin.getCode())
                     .wireless(typeCode.equals(DeviceType.HRPWLG) ? "1" : "0")
                     .build();
             netDevice = DeviceUtil.syncDevice(syncDevice);
@@ -321,7 +321,7 @@ public class JadebirdCloudV3Handler extends BasePlatformHandler {
                     .net(net)
                     .model(dictMap.get(mf.getModelCode() + ""))
                     .typeCode(typeCode)
-                    .pfCode(zaSysPlatform.getCode())
+                    .pfCode(zaPlugin.getCode())
                     .wireless("1")
                     .build();
             componentDevice = DeviceUtil.syncDevice(syncDevice);

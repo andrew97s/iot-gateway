@@ -8,7 +8,7 @@ import com.zhian.gateway.common.utils.ip.IpUtils;
 import com.zhian.gateway.consts.MessageConstants;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.third.common.vo.CarIoMsg;
 import com.zhian.gateway.third.common.vo.DoorIoMsg;
@@ -47,7 +47,7 @@ public class DhIccHandler extends BasePlatformHandler {
     private DahuaIccService iccService;
 
     @Override
-    public boolean start(ZaSysPlatform platform) {
+    public boolean start(ZaPlugin platform) {
         log.info("启动大华ICC对接插件：{}", platform.getCode());
         this.platform = platform;
         if(StringUtils.isEmpty(platform.getIp()) || StringUtils.isEmpty(platform.getConfigStr("clientId"))){

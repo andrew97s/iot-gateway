@@ -9,7 +9,7 @@ import com.zhian.gateway.common.constant.Constants;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.consts.DeviceTypeEnum;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
 import com.zhian.gateway.core.presence.bo.SyncDevice;
@@ -41,10 +41,10 @@ public class EzvizHandler extends BasePlatformHandler<WebhookReq> {
 
     private String token;
 
-    private ZaSysPlatform platform;
+    private ZaPlugin platform;
 
     @Override
-    public boolean start(ZaSysPlatform platform) {
+    public boolean start(ZaPlugin platform) {
         this.platform = platform;
 
         // 校验配置是否合法

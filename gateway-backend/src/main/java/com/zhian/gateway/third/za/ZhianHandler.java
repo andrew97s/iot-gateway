@@ -6,7 +6,7 @@
 //import com.zhian.gateway.common.utils.http.HttpUtils;
 //import com.zhian.gateway.core.message.sync.MessageDeliveryService;
 //import com.zhian.gateway.sys.domain.ZaSysError;
-//import com.zhian.gateway.sys.domain.ZaSysPlatform;
+//import com.zhian.gateway.sys.domain.ZaPlugin;
 //import com.zhian.gateway.core.plugin.PluginHealthResult;
 //import com.zhian.gateway.core.plugin.ThirdApplicationRunner;
 //import com.zhian.gateway.core.plugin.ThirdHandler;
@@ -33,7 +33,7 @@
 //public class ZhianHandler extends BasePlatformHandler implements MqttCallback {
 //    public static final String PLATFORM_NAME = "zhian";
 //
-//    private static ZaSysPlatform zaSysPlatform;
+//    private static ZaPlugin zaPlugin;
 //
 //    /**
 //     * 客户端对象
@@ -42,8 +42,8 @@
 //    private static Boolean running = false;
 //
 //    @Override
-//    public boolean start(ZaSysPlatform zaSysPlatform) {
-//        ZhianHandler.zaSysPlatform = zaSysPlatform;
+//    public boolean start(ZaPlugin zaPlugin) {
+//        ZhianHandler.zaPlugin = zaPlugin;
 //        running = connect();
 //        return isAlive();
 //    }
@@ -54,7 +54,7 @@
 //    public boolean connect() {
 //        try {
 //            //创建MQTT客户端对象
-//            client = new MqttClient(zaSysPlatform.getConfigStr("url"), zaSysPlatform.getConfigStr("clientId"), new MemoryPersistence());
+//            client = new MqttClient(zaPlugin.getConfigStr("url"), zaPlugin.getConfigStr("clientId"), new MemoryPersistence());
 //            //连接设置
 //            MqttConnectOptions options = new MqttConnectOptions();
 //            //是否清空session，设置false表示服务器会保留客户端的连接记录（订阅主题，qos）,客户端重连之后能获取到服务器在客户端断开连接期间推送的消息
@@ -62,24 +62,24 @@
 //            options.setCleanSession(true);
 //            //options.setMqttVersion(3);
 //            //设置连接用户名
-//            options.setUserName(zaSysPlatform.getConfigStr("username"));
+//            options.setUserName(zaPlugin.getConfigStr("username"));
 //            //设置连接密码
-//            options.setPassword(zaSysPlatform.getConfigStr("password").toCharArray());
+//            options.setPassword(zaPlugin.getConfigStr("password").toCharArray());
 //            //设置超时时间，单位为秒
 //            options.setConnectionTimeout(100);
 //            //设置心跳时间 单位为秒，表示服务器每隔 1.5*20秒的时间向客户端发送心跳判断客户端是否在线
 //            options.setKeepAliveInterval(20);
 //            //设置遗嘱消息的话题，若客户端和服务器之间的连接意外断开，服务器将发布客户端的遗嘱信息
-//            options.setWill("willTopic", (zaSysPlatform.getConfigStr("clientId") + "与服务器断开连接").getBytes(), 0, false);
+//            options.setWill("willTopic", (zaPlugin.getConfigStr("clientId") + "与服务器断开连接").getBytes(), 0, false);
 //            //设置回调
 //            client.setCallback(this);
 //            client.connect(options);
-//            client.subscribe(zaSysPlatform.getConfigStr("clientId"));
+//            client.subscribe(zaPlugin.getConfigStr("clientId"));
 //            log.info("mqtt 连接成功");
 //            return true;
 //        } catch (MqttException e) {
 //            e.printStackTrace();
-//            zaSysErrorService.log(ZaSysError.TYPE_MQ, "MQTT连接失败", e.getMessage(),  zaSysPlatform.getConfig());
+//            zaSysErrorService.log(ZaSysError.TYPE_MQ, "MQTT连接失败", e.getMessage(),  zaPlugin.getConfig());
 //            client = null;
 //        }
 //        return false;
@@ -98,7 +98,7 @@
 //            }
 //            client = null;
 //        }
-//        log.info("{} 已关闭!", zaSysPlatform.getName());
+//        log.info("{} 已关闭!", zaPlugin.getName());
 //        return true;
 //    }
 //
@@ -144,7 +144,7 @@
 //     * @return
 //     */
 //    private R sendRequest(String uri, String body){
-//        uri = "http://" + zaSysPlatform.getIp() + ":" + zaSysPlatform.getPort() + uri;
+//        uri = "http://" + zaPlugin.getIp() + ":" + zaPlugin.getPort() + uri;
 //        Map<String, String> headMap = new HashMap<>();
 //        headMap.put("Content-Type", "application/json");
 //        String resStr = HttpUtils.postJSON(uri, body, headMap);
@@ -200,7 +200,7 @@
 //    @Override
 //    public void messageArrived(String topic, MqttMessage message) throws Exception {
 //        String msg = new String(message.getPayload());
-//        log.info("收到{} 消息： {}", zaSysPlatform.getName(), msg);
+//        log.info("收到{} 消息： {}", zaPlugin.getName(), msg);
 //        try {
 //            handle(msg);
 //        }catch (Exception e){

@@ -6,7 +6,7 @@ import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.consts.DeviceTypeEnum;
 import com.zhian.gateway.core.message.bo.TelemetryPayload;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.core.presence.bo.SyncDevice;
 import com.zhian.gateway.core.presence.util.DeviceUtil;
@@ -38,7 +38,7 @@ public class OviPlatformHandler extends BasePlatformHandler<Map<String,String>> 
     private static boolean RUNNING = false;
 
     @Override
-    public boolean start(ZaSysPlatform zaSysPlatform) {
+    public boolean start(ZaPlugin zaPlugin) {
         return RUNNING = true;
     }
 

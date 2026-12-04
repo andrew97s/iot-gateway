@@ -9,11 +9,11 @@ import com.zhian.gateway.core.plugin.runtime.PluginRuntimeSnapshot;
 import com.zhian.gateway.core.plugin.runtime.PluginState;
 import com.zhian.gateway.core.plugin.runtime.PluginHealthMonitor;
 import com.zhian.gateway.sys.domain.ZaPlatformLog;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.sys.service.IZaPlatformLogService;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
 import com.zhian.gateway.sys.service.IZaSysMessageService;
-import com.zhian.gateway.sys.service.IZaSysPlatformService;
+import com.zhian.gateway.sys.service.IZaPluginService;
 import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import lombok.extern.slf4j.Slf4j;
@@ -21,18 +21,17 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
 
 /**
- * 接入插件管理器：类型目录 + 实例生命周期（安装/配置/启停/卸载）
+ * 接入插件：已注册 Handler 即类型，库里的 ZaPlugin 即实例。
  */
 @Slf4j
 @Service
 public class PluginManager {
     @Autowired
-    private IZaSysPlatformService platformService;
+    private IZaPluginService pluginService;
     @Autowired
     private IZaPlatformLogService platformLogService;
     @Autowired
@@ -43,45 +42,34 @@ public class PluginManager {
     private PluginRuntimeRegistry runtimeRegistry;
     @Autowired
     private PluginHealthMonitor healthMonitor;
-    private final Map<String, PluginDescriptor> descriptors = new ConcurrentHashMap<>();
 
-    public synchronized void refreshDescriptors() {
-        Map<String, PluginDescriptor> next = new ConcurrentHashMap<>();
-        for (String code : ThirdApplicationRunner.getRegisteredPlatforms()) {
-            BasePlatformHandler handler = ThirdApplicationRunner.getHandler(code);
-            if (handler == null) {
-                continue;
+    /** 已注册、可创建实例的插件类型。已有实例时带上库里的名称和协议。 */
+    public List<ZaPlugin> listTypes() {
+        Map<String, ZaPlugin> saved = new HashMap<>();
+        for (ZaPlugin row : pluginService.selectZaPluginList(new ZaPlugin())) {
+            if (StringUtils.isNotEmpty(row.getCode())) {
+                saved.put(row.getCode(), row);
             }
-            PluginDescriptor descriptor = new PluginDescriptor();
-            descriptor.setId(handler.getCode());
-            descriptor.setName(handler.getCode() + " 接入插件");
-            descriptor.setRunnable(true);
-            next.put(descriptor.getId(), descriptor);
         }
-        descriptors.clear();
-        descriptors.putAll(next);
-        log.info("插件目录已刷新，共 {} 个接入插件类型", descriptors.size());
-    }
-
-    public List<PluginDescriptor> listTypes() {
-        refreshDescriptors();
-
-        List<PluginDescriptor> list = new ArrayList<>(descriptors.values());
-        list.sort(Comparator.comparing(PluginDescriptor::getName, Comparator.nullsLast(String::compareTo)));
+        List<ZaPlugin> list = new ArrayList<>();
+        for (String code : registeredCodes()) {
+            ZaPlugin row = saved.get(code);
+            ZaPlugin type = new ZaPlugin();
+            type.setCode(code);
+            type.setName(row != null && StringUtils.isNotEmpty(row.getName()) ? row.getName() : code + " 接入插件");
+            if (row != null) {
+                type.setVendor(row.getVendor());
+                type.setProtocol(row.getProtocol());
+                type.setVersion(row.getVersion());
+            }
+            list.add(type);
+        }
+        list.sort(Comparator.comparing(ZaPlugin::getName, Comparator.nullsLast(String::compareTo)));
         return list;
     }
 
-    public PluginDescriptor getType(String pluginId) {
-        refreshDescriptors();
-        PluginDescriptor d = descriptors.get(pluginId);
-        if (d == null) {
-            throw new ServiceException("插件类型不存在: " + pluginId);
-        }
-        return d;
-    }
-
     public List<PluginInstanceView> listInstances(String keyword, String state, String protocol) {
-        List<ZaSysPlatform> all = platformService.selectZaSysPlatformList(new ZaSysPlatform());
+        List<ZaPlugin> all = pluginService.selectZaPluginList(new ZaPlugin());
         Map<String, Map<String, Object>> todayMap = indexByPf(messageService.countTodayByPlatform());
         Map<String, Map<String, Object>> deviceMap = indexDeviceStats();
         List<PluginInstanceView> views = all.stream()
@@ -91,9 +79,9 @@ public class PluginManager {
                 .map(PluginManager::resolvePluginId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
-        for (PluginDescriptor descriptor : listTypes()) {
-            if (!instantiatedTypes.contains(descriptor.getId())) {
-                views.add(toInstalledView(descriptor));
+        for (String code : registeredCodes()) {
+            if (!instantiatedTypes.contains(code)) {
+                views.add(toInstalledView(code));
             }
         }
         return views.stream()
@@ -105,74 +93,59 @@ public class PluginManager {
     }
 
     public PluginInstanceView getInstance(String instanceId) {
-        ZaSysPlatform p = requireInstance(instanceId);
-        return toView(p, indexByPf(messageService.countTodayByPlatform()), indexDeviceStats());
+        ZaPlugin plugin = requireInstance(instanceId);
+        return toView(plugin, indexByPf(messageService.countTodayByPlatform()), indexDeviceStats());
     }
 
     /**
-     * 从已有插件类型安装实例（当前架构：instanceId = pluginId，1:1）
+     * 从已注册类型创建实例。当前架构 instanceId 必须等于插件编码，一对一。
      */
     public PluginInstanceView install(String pluginId, String instanceId, String name, String ip, Integer port) {
-        refreshDescriptors();
-        PluginDescriptor type = getType(pluginId);
-        if (type == null) {
+        if (!registeredCodes().contains(pluginId)) {
             throw new ServiceException("未知插件类型: " + pluginId);
         }
-        if (!type.isRunnable()) {
-            throw new ServiceException("插件类型 " + pluginId + " 尚未内置可运行模块，无法创建实例");
-        }
         String code = StringUtils.isNotEmpty(instanceId) ? instanceId.trim() : pluginId;
-        // 现有 Handler 以 getPlatform() 为唯一键，实例编码必须与类型一致
         if (!pluginId.equals(code)) {
             throw new ServiceException("当前运行时要求实例编码与插件类型一致（" + pluginId + "），暂不支持多实例");
         }
-        if (platformService.selectZaSysPlatformByCode(code) != null) {
+        if (pluginService.selectZaPluginByCode(code) != null) {
             throw new ServiceException("插件实例已存在: " + code);
         }
 
         JSONObject config = new JSONObject();
-        applySchemaDefaults(type.getConfigSchema(), config);
         putConfigValue(config, "ip", ip);
         putConfigValue(config, "port", port);
 
-        ZaSysPlatform platform = new ZaSysPlatform();
-        platform.setCode(code);
-        platform.setName(StringUtils.isNotEmpty(name) ? name : type.getName());
-        platform.setStatus("0");
-        platform.setVersion(type.getVersion());
-        platform.setVendor(type.getVendor());
-        platform.setProtocol(type.getProtocol());
-        platform.setCapabilities(BuiltinPluginMeta.joinCapabilities(type.getCapabilities()));
-        if (type.getConfigSchema() != null && !type.getConfigSchema().isEmpty()) {
-            platform.setConfigSchema(JSON.toJSONString(type.getConfigSchema()));
-        }
-        platform.setConfig(config.toJSONString());
-        platform.setRemark("由插件管理创建");
-        platformService.insertZaSysPlatform(platform);
+        ZaPlugin plugin = new ZaPlugin();
+        plugin.setCode(code);
+        plugin.setName(StringUtils.isNotEmpty(name) ? name : code + " 接入插件");
+        plugin.setStatus("0");
+        plugin.setConfig(config.toJSONString());
+        plugin.setRemark("由插件管理创建");
+        pluginService.insertZaPlugin(plugin);
 
         platformLogService.recordByCode(code, ZaPlatformLog.TYPE_OTHER,
-                platform.getName() + " 已安装",
-                "pluginId=" + pluginId + ", version=" + type.getVersion());
+                plugin.getName() + " 已安装",
+                "pluginId=" + pluginId);
         runtimeRegistry.markStopped(code, "实例已创建，尚未启用");
         return getInstance(code);
     }
 
     public PluginInstanceView updateConfig(String instanceId, Map<String, Object> body) {
-        ZaSysPlatform platform = requireInstance(instanceId);
-        PluginDescriptor type = getType(resolvePluginId(platform));
+        ZaPlugin plugin = requireInstance(instanceId);
 
-        JSONObject config = platform.getConfigObject() != null
-                ? new JSONObject(platform.getConfigObject())
+        JSONObject config = plugin.getConfigObject() != null
+                ? new JSONObject(plugin.getConfigObject())
                 : new JSONObject();
         if (body != null) {
             putConfigValue(config, "ip", body.get("ip"));
             putConfigValue(config, "port", body.get("port"));
             putConfigValue(config, "apis", body.get("apis"));
             if (body.get("remark") != null) {
-                platform.setRemark(String.valueOf(body.get("remark")));
+                plugin.setRemark(String.valueOf(body.get("remark")));
             }
             if (body.get("name") != null && StringUtils.isNotEmpty(String.valueOf(body.get("name")))) {
-                platform.setName(String.valueOf(body.get("name")));
+                plugin.setName(String.valueOf(body.get("name")));
             }
             Object cfg = body.get("config");
             if (cfg instanceof Map) {
@@ -185,28 +158,27 @@ public class PluginManager {
                 }
             }
         }
-        validateRequired(schemaOf(platform, type), config);
-        platform.setConfig(config.toJSONString());
+        validateRequired(ZaPlugin.parseSchema(plugin.getConfigSchema()), config);
+        plugin.setConfig(config.toJSONString());
 
-        // 热生效：若已启用则重启
-        boolean wasEnabled = "1".equals(platform.getStatus());
-        platformService.updateZaSysPlatform(platform);
-        platformLogService.recordByPlatformId(platform.getId(), ZaPlatformLog.TYPE_CONFIG,
-                platform.getName() + " 配置已更新",
+        boolean wasEnabled = "1".equals(plugin.getStatus());
+        pluginService.updateZaPlugin(plugin);
+        platformLogService.recordByPlatformId(plugin.getId(), ZaPlatformLog.TYPE_CONFIG,
+                plugin.getName() + " 配置已更新",
                 JSON.toJSONString(config));
 
         if (wasEnabled) {
-            restartRuntime(platform);
+            restartRuntime(plugin);
         }
         return getInstance(instanceId);
     }
 
     public PluginInstanceView start(String instanceId) {
-        ZaSysPlatform platform = requireInstance(instanceId);
-        ensureRunnable(platform);
-        platform.setStatus("1");
-        platformService.updateZaSysPlatform(platform);
-        boolean ok = ThirdApplicationRunner.start(platform, ThirdApplicationRunner.START_REASON_MANUAL);
+        ZaPlugin plugin = requireInstance(instanceId);
+        ensureRunnable(plugin);
+        plugin.setStatus("1");
+        pluginService.updateZaPlugin(plugin);
+        boolean ok = ThirdApplicationRunner.start(plugin, ThirdApplicationRunner.START_REASON_MANUAL);
         if (!ok) {
             throw new ServiceException("插件启动失败，请查看运行日志");
         }
@@ -214,43 +186,43 @@ public class PluginManager {
     }
 
     public PluginInstanceView stop(String instanceId) {
-        ZaSysPlatform platform = requireInstance(instanceId);
-        platform.setStatus("0");
-        platformService.updateZaSysPlatform(platform);
-        if (!ThirdApplicationRunner.stop(platform)) {
+        ZaPlugin plugin = requireInstance(instanceId);
+        plugin.setStatus("0");
+        pluginService.updateZaPlugin(plugin);
+        if (!ThirdApplicationRunner.stop(plugin)) {
             throw new ServiceException("插件停止失败，请查看运行日志");
         }
         return getInstance(instanceId);
     }
 
     public PluginInstanceView restart(String instanceId) {
-        ZaSysPlatform platform = requireInstance(instanceId);
-        ensureRunnable(platform);
-        platform.setStatus("1");
-        platformService.updateZaSysPlatform(platform);
-        restartRuntime(platform);
+        ZaPlugin plugin = requireInstance(instanceId);
+        ensureRunnable(plugin);
+        plugin.setStatus("1");
+        pluginService.updateZaPlugin(plugin);
+        restartRuntime(plugin);
         return getInstance(instanceId);
     }
 
     public void uninstall(String instanceId) {
-        ZaSysPlatform platform = requireInstance(instanceId);
-        if ("1".equals(platform.getStatus())) {
+        ZaPlugin plugin = requireInstance(instanceId);
+        if ("1".equals(plugin.getStatus())) {
             try {
-                ThirdApplicationRunner.stop(platform);
+                ThirdApplicationRunner.stop(plugin);
             } catch (Exception ignored) {
             }
         }
-        // 先写日志再删实例
-        platformLogService.recordByPlatformId(platform.getId(), ZaPlatformLog.TYPE_OTHER,
-                platform.getName() + " 已卸载", "instanceId=" + instanceId);
-        platformService.deleteZaSysPlatformById(platform.getId());
+        platformLogService.recordByPlatformId(plugin.getId(), ZaPlatformLog.TYPE_OTHER,
+                plugin.getName() + " 已卸载", "instanceId=" + instanceId);
+        pluginService.deleteZaPluginById(plugin.getId());
         runtimeRegistry.remove(instanceId);
     }
 
     public Map<String, Object> testConnection(String instanceId) {
-        ZaSysPlatform platform = requireInstance(instanceId);
+        ZaPlugin plugin = requireInstance(instanceId);
         Map<String, Object> result = new LinkedHashMap<>();
-        BasePlatformHandler handler = ThirdApplicationRunner.getHandler(resolvePluginId(platform));
+        String pluginId = resolvePluginId(plugin);
+        BasePlatformHandler handler = ThirdApplicationRunner.getHandler(pluginId);
         result.put("instanceId", instanceId);
         result.put("registered", handler != null);
         if (handler == null) {
@@ -259,13 +231,13 @@ public class PluginManager {
             return result;
         }
         PluginHealthResult health;
-        if (!"1".equals(platform.getStatus())) {
+        if (!"1".equals(plugin.getStatus())) {
             ReentrantLock lock = runtimeRegistry.lifecycleLock(instanceId);
             lock.lock();
             try {
-                boolean started = handler.start(platform);
+                boolean started = handler.start(plugin);
                 health = started
-                        ? healthMonitor.probeNow(resolvePluginId(platform))
+                        ? healthMonitor.probeNow(pluginId)
                         : PluginHealthResult.unhealthy("临时启动失败");
                 handler.stop();
                 result.put("probed", true);
@@ -278,7 +250,7 @@ public class PluginManager {
                 lock.unlock();
             }
         } else {
-            health = healthMonitor.probeNow(resolvePluginId(platform));
+            health = healthMonitor.probeNow(pluginId);
         }
         result.put("success", health.isHealthy());
         result.put("alive", health.isHealthy());
@@ -289,11 +261,11 @@ public class PluginManager {
 
     /** 页面主动拉取厂商设备档案，不在插件启动时执行。 */
     public DeviceSyncInfo syncDevices(String instanceId) {
-        ZaSysPlatform platform = requireInstance(instanceId);
-        if (!"1".equals(platform.getStatus())) {
+        ZaPlugin plugin = requireInstance(instanceId);
+        if (!"1".equals(plugin.getStatus())) {
             return DeviceSyncInfo.fail("插件未启动");
         }
-        BasePlatformHandler handler = ThirdApplicationRunner.getHandler(resolvePluginId(platform));
+        BasePlatformHandler handler = ThirdApplicationRunner.getHandler(resolvePluginId(plugin));
         if (handler == null) {
             return DeviceSyncInfo.fail("未注册对应处理器");
         }
@@ -321,101 +293,97 @@ public class PluginManager {
         return snapshot == null ? 0 : snapshot.getRestartCount();
     }
 
-    // ---------- helpers ----------
-
-    private ZaSysPlatform requireInstance(String instanceId) {
-        ZaSysPlatform p = platformService.selectZaSysPlatformByCode(instanceId);
-        if (p == null) {
-            throw new ServiceException("插件实例不存在: " + instanceId);
+    public static String resolvePluginId(ZaPlugin plugin) {
+        if (plugin == null) {
+            return null;
         }
-        return p;
+        if (plugin.getConfigObject() != null) {
+            String type = plugin.getConfigObject().getString("_pluginType");
+            if (StringUtils.isNotEmpty(type)) {
+                return type;
+            }
+        }
+        return plugin.getCode();
     }
 
-    private void ensureRunnable(ZaSysPlatform platform) {
-        String type = resolvePluginId(platform);
+    private List<String> registeredCodes() {
+        List<String> codes = new ArrayList<>();
+        for (String code : ThirdApplicationRunner.getRegisteredPlatforms()) {
+            if (ThirdApplicationRunner.getHandler(code) != null) {
+                codes.add(code);
+            }
+        }
+        return codes;
+    }
+
+    private ZaPlugin requireInstance(String instanceId) {
+        ZaPlugin plugin = pluginService.selectZaPluginByCode(instanceId);
+        if (plugin == null) {
+            throw new ServiceException("插件实例不存在: " + instanceId);
+        }
+        return plugin;
+    }
+
+    private void ensureRunnable(ZaPlugin plugin) {
+        String type = resolvePluginId(plugin);
         if (ThirdApplicationRunner.getHandler(type) == null) {
             throw new ServiceException("插件类型未注册可运行模块: " + type);
         }
     }
 
-    public static String resolvePluginId(ZaSysPlatform platform) {
-        if (platform == null) {
-            return null;
-        }
-        if (platform.getConfigObject() != null) {
-            String t = platform.getConfigObject().getString("_pluginType");
-            if (StringUtils.isNotEmpty(t)) {
-                return t;
-            }
-        }
-        return platform.getCode();
-    }
-
-    private PluginInstanceView toView(ZaSysPlatform p,
+    private PluginInstanceView toView(ZaPlugin plugin,
                                       Map<String, Map<String, Object>> todayMap,
                                       Map<String, Map<String, Object>> deviceMap) {
-        String pluginId = resolvePluginId(p);
-        PluginDescriptor type = getType(pluginId);
+        String pluginId = resolvePluginId(plugin);
         Map<String, Object> runtime = ThirdApplicationRunner.getPlatformStats(pluginId);
-        // 统计按实例 code 与类型 code 对齐（当前 1:1）
-        Map<String, Object> today = todayMap.getOrDefault(p.getCode(), Collections.emptyMap());
-        Map<String, Object> device = deviceMap.getOrDefault(p.getCode(), Collections.emptyMap());
+        Map<String, Object> today = todayMap.getOrDefault(plugin.getCode(), Collections.emptyMap());
+        Map<String, Object> device = deviceMap.getOrDefault(plugin.getCode(), Collections.emptyMap());
 
-        PluginInstanceView v = new PluginInstanceView();
-        v.setId(p.getId());
-        v.setInstanceId(p.getCode());
-        v.setPluginId(pluginId);
-        v.setName(p.getName());
-        v.setIp(p.getIp());
-        v.setPort(p.getPort());
-        v.setApis(p.getApis());
-        v.setRemark(p.getRemark());
-        v.setStatus(p.getStatus());
-        v.setConfig(p.getConfigObject() != null ? new LinkedHashMap<>(p.getConfigObject()) : new LinkedHashMap<>());
+        PluginInstanceView view = new PluginInstanceView();
+        view.setId(plugin.getId());
+        view.setInstanceId(plugin.getCode());
+        view.setPluginId(pluginId);
+        view.setName(plugin.getName());
+        view.setIp(plugin.getIp());
+        view.setPort(plugin.getPort());
+        view.setApis(plugin.getApis());
+        view.setRemark(plugin.getRemark());
+        view.setStatus(plugin.getStatus());
+        view.setConfig(plugin.getConfigObject() != null ? new LinkedHashMap<>(plugin.getConfigObject()) : new LinkedHashMap<>());
+        view.setVendor(plugin.getVendor());
+        view.setProtocol(plugin.getProtocol());
+        view.setVersion(plugin.getVersion());
+        view.setCapabilities(ZaPlugin.parseCapabilities(plugin.getCapabilities()));
+        view.setConfigSchema(ZaPlugin.parseSchema(plugin.getConfigSchema()));
 
-        v.setVendor(firstNonBlank(p.getVendor(), type == null ? null : type.getVendor()));
-        v.setProtocol(firstNonBlank(p.getProtocol(), type == null ? null : type.getProtocol()));
-        v.setVersion(firstNonBlank(p.getVersion(), type == null ? null : type.getVersion()));
-        List<String> capabilities = BuiltinPluginMeta.parseCapabilities(p.getCapabilities());
-        if (capabilities.isEmpty() && type != null && type.getCapabilities() != null) {
-            capabilities = type.getCapabilities();
-        }
-        v.setCapabilities(capabilities);
-        v.setConfigSchema(schemaOf(p, type));
-
-        PluginRuntimeSnapshot snapshot = runtimeRegistry.get(p.getCode());
+        PluginRuntimeSnapshot snapshot = runtimeRegistry.get(plugin.getCode());
         PluginState state;
         if (snapshot != null) {
             state = snapshot.getState();
         } else {
-            state = "1".equals(p.getStatus()) ? PluginState.ABNORMAL : PluginState.STOPPED;
+            state = "1".equals(plugin.getStatus()) ? PluginState.ABNORMAL : PluginState.STOPPED;
         }
-        v.setAlive(state == PluginState.RUNNING);
-        v.setConnectionInfo(runtime.get("connectionInfo") != null ? String.valueOf(runtime.get("connectionInfo")) : null);
-        v.setMsgCount(toLong(runtime.get("msgCount")));
-        v.setErrCount(toLong(runtime.get("errCount")));
-        v.setLastStartTime((Date) runtime.get("lastStartTime"));
-        v.setLastStopTime((Date) runtime.get("lastStopTime"));
-        v.setDeviceCount(toLong(device.get("total")));
-        v.setTodayMsgCount(toLong(today.get("total")));
-        v.setTodayFailCount(toLong(today.get("failedCount")));
-        applyRuntime(v, snapshot, state);
-        return v;
+        view.setAlive(state == PluginState.RUNNING);
+        view.setConnectionInfo(runtime.get("connectionInfo") != null ? String.valueOf(runtime.get("connectionInfo")) : null);
+        view.setMsgCount(toLong(runtime.get("msgCount")));
+        view.setErrCount(toLong(runtime.get("errCount")));
+        view.setLastStartTime((Date) runtime.get("lastStartTime"));
+        view.setLastStopTime((Date) runtime.get("lastStopTime"));
+        view.setDeviceCount(toLong(device.get("total")));
+        view.setTodayMsgCount(toLong(today.get("total")));
+        view.setTodayFailCount(toLong(today.get("failedCount")));
+        applyRuntime(view, snapshot, state);
+        return view;
     }
 
-    private PluginInstanceView toInstalledView(PluginDescriptor type) {
+    private PluginInstanceView toInstalledView(String code) {
         PluginInstanceView view = new PluginInstanceView();
-        view.setPluginId(type.getId());
-        view.setName(type.getName());
-        view.setVendor(type.getVendor());
-        view.setProtocol(type.getProtocol());
-        view.setVersion(type.getVersion());
-        view.setCapabilities(type.getCapabilities());
-        view.setConfigSchema(type.getConfigSchema());
+        view.setPluginId(code);
+        view.setName(code + " 接入插件");
         view.setState(PluginState.INSTALLED.getCode());
         view.setStatus("0");
         view.setAlive(false);
-        view.setHealthReason(type.isRunnable() ? "插件类型已安装，尚未创建实例" : "插件包已安装，但未注册可运行处理器");
+        view.setHealthReason("插件已注册，尚未创建实例");
         view.setConfig(new LinkedHashMap<>());
         return view;
     }
@@ -440,11 +408,11 @@ public class PluginManager {
         view.setLastStopTime(snapshot.getLastStopTime());
     }
 
-    private void restartRuntime(ZaSysPlatform platform) {
+    private void restartRuntime(ZaPlugin plugin) {
         try {
-            ThirdApplicationRunner.stop(platform);
-            platform.setStatus("1");
-            boolean ok = ThirdApplicationRunner.start(platform, ThirdApplicationRunner.START_REASON_MANUAL);
+            ThirdApplicationRunner.stop(plugin);
+            plugin.setStatus("1");
+            boolean ok = ThirdApplicationRunner.start(plugin, ThirdApplicationRunner.START_REASON_MANUAL);
             if (!ok) {
                 throw new ServiceException("插件重启失败，请查看运行日志");
             }
@@ -455,12 +423,12 @@ public class PluginManager {
         }
     }
 
-    private boolean matchKeyword(PluginInstanceView v, String keyword) {
+    private boolean matchKeyword(PluginInstanceView view, String keyword) {
         if (StringUtils.isEmpty(keyword)) {
             return true;
         }
         String kw = keyword.toLowerCase();
-        String blob = (v.getName() + " " + v.getVendor() + " " + v.getPluginId() + " " + v.getInstanceId() + " " + v.getProtocol()).toLowerCase();
+        String blob = (view.getName() + " " + view.getVendor() + " " + view.getPluginId() + " " + view.getInstanceId() + " " + view.getProtocol()).toLowerCase();
         return blob.contains(kw);
     }
 
@@ -478,22 +446,6 @@ public class PluginManager {
             return;
         }
         config.put(key, text);
-    }
-
-    private void applySchemaDefaults(List<Map<String, Object>> schema, JSONObject config) {
-        if (schema == null) {
-            return;
-        }
-        for (Map<String, Object> field : schema) {
-            Object code = field.get("code") != null ? field.get("code") : field.get("key");
-            if (code == null) {
-                continue;
-            }
-            String key = String.valueOf(code);
-            if (!config.containsKey(key) && field.get("defaultValue") != null) {
-                config.put(key, field.get("defaultValue"));
-            }
-        }
     }
 
     private void validateRequired(List<Map<String, Object>> schema, JSONObject config) {
@@ -547,33 +499,15 @@ public class PluginManager {
         return map;
     }
 
-    private List<Map<String, Object>> schemaOf(ZaSysPlatform platform, PluginDescriptor type) {
-        List<Map<String, Object>> schema = BuiltinPluginMeta.parseSchema(platform == null ? null : platform.getConfigSchema());
-        if (!schema.isEmpty()) {
-            return schema;
-        }
-        if (type != null && type.getConfigSchema() != null) {
-            return type.getConfigSchema();
-        }
-        return Collections.emptyList();
-    }
-
-    private static String firstNonBlank(String primary, String fallback) {
-        if (StringUtils.isNotEmpty(primary)) {
-            return primary;
-        }
-        return fallback;
-    }
-
-    private long toLong(Object v) {
-        if (v == null) {
+    private long toLong(Object value) {
+        if (value == null) {
             return 0L;
         }
-        if (v instanceof Number) {
-            return ((Number) v).longValue();
+        if (value instanceof Number) {
+            return ((Number) value).longValue();
         }
         try {
-            return Long.parseLong(String.valueOf(v));
+            return Long.parseLong(String.valueOf(value));
         } catch (Exception e) {
             return 0L;
         }

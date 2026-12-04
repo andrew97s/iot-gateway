@@ -1,8 +1,9 @@
 package com.zhian.gateway.sys.domain;
 
-import cn.hutool.core.util.NumberUtil;
-import cn.hutool.core.util.StrUtil;
+import com.alibaba.fastjson2.JSON;
+import com.alibaba.fastjson2.JSONArray;
 import com.alibaba.fastjson2.JSONObject;
+import com.baomidou.mybatisplus.annotation.TableName;
 import com.zhian.gateway.common.annotation.Excel;
 import com.zhian.gateway.common.core.domain.BaseEntity;
 import com.zhian.gateway.common.utils.StringUtils;
@@ -10,15 +11,18 @@ import io.swagger.annotations.ApiModel;
 import io.swagger.annotations.ApiModelProperty;
 import lombok.Data;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+
 /**
- * 平台信息对象 za_sys_platform
- *
- * @author yepanpan
- * @date 2024 -04-11
+ * 接入插件。表名仍是 za_sys_platform。
  */
-@ApiModel(value = "ZaSysPlatform", description = "平台信息")
+@ApiModel(value = "ZaPlugin", description = "接入插件")
+@TableName("za_sys_platform")
 @Data
-public class ZaSysPlatform extends BaseEntity {
+public class ZaPlugin extends BaseEntity {
     /**
      * 自增长主键
      */
@@ -178,5 +182,49 @@ public class ZaSysPlatform extends BaseEntity {
     /** 接口地址，取自 config.apis */
     public String getApis() {
         return getConfigStr("apis");
+    }
+
+    public static List<String> parseCapabilities(String text) {
+        if (text == null || text.trim().isEmpty()) {
+            return Collections.emptyList();
+        }
+        String trimmed = text.trim();
+        if (trimmed.startsWith("[")) {
+            try {
+                JSONArray array = JSON.parseArray(trimmed);
+                List<String> list = new ArrayList<>();
+                for (Object item : array) {
+                    if (item != null && !String.valueOf(item).trim().isEmpty()) {
+                        list.add(String.valueOf(item).trim());
+                    }
+                }
+                return list;
+            } catch (Exception ignored) {
+                // 按逗号继续拆
+            }
+        }
+        List<String> list = new ArrayList<>();
+        for (String part : trimmed.split("\\s*,\\s*|\\s*/\\s*")) {
+            if (!part.isEmpty()) {
+                list.add(part);
+            }
+        }
+        return list;
+    }
+
+    @SuppressWarnings("unchecked")
+    public static List<Map<String, Object>> parseSchema(String json) {
+        if (json == null || json.trim().isEmpty()) {
+            return Collections.emptyList();
+        }
+        try {
+            Object parsed = JSON.parse(json.trim());
+            if (parsed instanceof JSONArray) {
+                return (List<Map<String, Object>>) (List<?>) ((JSONArray) parsed).toJavaList(Map.class);
+            }
+        } catch (Exception ignored) {
+            return Collections.emptyList();
+        }
+        return Collections.emptyList();
     }
 }

@@ -19,7 +19,7 @@ import com.zhian.gateway.core.message.bo.ProcessInfo;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
 import com.zhian.gateway.core.presence.DevicePresenceService;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
 import com.zhian.gateway.core.presence.bo.SyncDevice;
 import com.zhian.gateway.third.common.constants.DeviceType;
@@ -62,11 +62,11 @@ public class JzMsgUtil {
 
     private static IZaSysDeviceService deviceService;
 
-    private static ZaSysPlatform platform;
+    private static ZaPlugin platform;
 
     private static final Map<String, Long> alarmMap = new ConcurrentHashMap<>();
 
-    public static void init(ZaSysPlatform platform) {
+    public static void init(ZaPlugin platform) {
         JzMsgUtil.platform = platform;
 
         deviceService = SpringUtils.getBean(IZaSysDeviceService.class);

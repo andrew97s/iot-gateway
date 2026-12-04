@@ -6,10 +6,10 @@ import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.core.page.TableDataInfo;
 import com.zhian.gateway.common.enums.BusinessType;
 import com.zhian.gateway.sys.domain.ZaPlatformLog;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.sys.service.IZaPlatformLogService;
 import com.zhian.gateway.sys.service.IZaSysMessageService;
-import com.zhian.gateway.sys.service.IZaSysPlatformService;
+import com.zhian.gateway.sys.service.IZaPluginService;
 import io.swagger.annotations.Api;
 import io.swagger.annotations.ApiOperation;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,7 +29,7 @@ public class ZaPluginController extends BaseController {
     @Autowired
     private PluginManager pluginManager;
     @Autowired
-    private IZaSysPlatformService platformService;
+    private IZaPluginService pluginService;
     @Autowired
     private IZaPlatformLogService platformLogService;
     @Autowired
@@ -49,11 +49,10 @@ public class ZaPluginController extends BaseController {
         return success(pluginManager.listTypes());
     }
 
-    @ApiOperation("插件类型详情")
-    @PreAuthorize("@ss.hasPermi('sys:platform:list')")
-    @GetMapping("/types/{pluginId}")
-    public R typeDetail(@PathVariable String pluginId) {
-        return success(pluginManager.getType(pluginId));
+    @ApiOperation("插件下拉列表")
+    @GetMapping("/select")
+    public R select(ZaPlugin query) {
+        return success(pluginService.selectZaPluginList(query));
     }
 
     @ApiOperation("插件实例列表")
@@ -174,7 +173,7 @@ public class ZaPluginController extends BaseController {
         data.put("typeDist", messageService.countTodayByTypeAndPlatform(instanceId));
         data.put("hourlyTrend", messageService.selectHourlyTrendByPlatform(instanceId));
         data.put("runtime", ThirdApplicationRunner.getPlatformStats(
-                PluginManager.resolvePluginId(platformService.selectZaSysPlatformByCode(instanceId))));
+                PluginManager.resolvePluginId(pluginService.selectZaPluginByCode(instanceId))));
         data.put("restartCount", pluginManager.getRestartCount(instanceId));
         return success(data);
     }
@@ -183,7 +182,7 @@ public class ZaPluginController extends BaseController {
     @PreAuthorize("@ss.hasPermi('sys:platform:list')")
     @GetMapping("/instances/{instanceId}/logs")
     public TableDataInfo logs(@PathVariable String instanceId) {
-        ZaSysPlatform p = platformService.selectZaSysPlatformByCode(instanceId);
+        ZaPlugin p = pluginService.selectZaPluginByCode(instanceId);
         if (p == null) {
             return getDataTable(Collections.emptyList());
         }
@@ -197,18 +196,11 @@ public class ZaPluginController extends BaseController {
     @Log(title = "清空插件日志", businessType = BusinessType.DELETE)
     @DeleteMapping("/instances/{instanceId}/logs")
     public R clearLogs(@PathVariable String instanceId) {
-        ZaSysPlatform p = platformService.selectZaSysPlatformByCode(instanceId);
+        ZaPlugin p = pluginService.selectZaPluginByCode(instanceId);
         if (p == null) {
             return error("实例不存在");
         }
         return toAjax(platformLogService.clearByPlatformId(p.getId()));
-    }
-
-    @ApiOperation("刷新插件目录")
-    @PreAuthorize("@ss.hasPermi('sys:platform:list')")
-    @PostMapping("/catalog/refresh")
-    public R refreshCatalog() {
-        return success(pluginManager.listTypes());
     }
 
     private static String str(Object v) {

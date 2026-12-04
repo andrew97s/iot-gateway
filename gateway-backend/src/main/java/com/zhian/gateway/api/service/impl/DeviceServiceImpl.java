@@ -13,10 +13,10 @@ import com.zhian.gateway.consts.CascadeConst;
 import com.zhian.gateway.consts.MessageConstants;
 import com.zhian.gateway.core.message.sync.MessageDeliveryService;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
 import com.zhian.gateway.sys.service.IZaSysMessageService;
-import com.zhian.gateway.sys.service.IZaSysPlatformService;
+import com.zhian.gateway.sys.service.IZaPluginService;
 import com.zhian.gateway.core.plugin.ThirdApplicationRunner;
 import com.zhian.gateway.core.plugin.ThirdHandler;
 import com.zhian.gateway.core.message.bo.ProcessInfo;
@@ -45,7 +45,7 @@ public class DeviceServiceImpl implements IDeviceService {
     @Autowired
     private IZaSysDeviceService deviceService;
     @Autowired
-    private IZaSysPlatformService zaSysPlatformService;
+    private IZaPluginService zaPluginService;
     @Autowired
     private IZaSysMessageService messageService;
     @Autowired
@@ -95,11 +95,11 @@ public class DeviceServiceImpl implements IDeviceService {
         //先判断是否是级联设备
         if(zaSysDevice.getCascadeId() == null || zaSysDevice.getCascadeId().intValue() == 0){
             //非级联设备
-            ZaSysPlatform zaSysPlatform = zaSysPlatformService.selectZaSysPlatformByCode(zaSysDevice.getPfCode());
-            if(zaSysPlatform == null){
+            ZaPlugin zaPlugin = zaPluginService.selectZaPluginByCode(zaSysDevice.getPfCode());
+            if(zaPlugin == null){
                 return R.error("未找到设备所属的接入插件");
             }
-            ThirdHandler handler = ThirdApplicationRunner.getHandler(zaSysPlatform.getCode());
+            ThirdHandler handler = ThirdApplicationRunner.getHandler(zaPlugin.getCode());
             if (handler == null) {
                 return R.error("插件未运行，无法下发控制");
             }
@@ -142,8 +142,8 @@ public class DeviceServiceImpl implements IDeviceService {
         Runnable job = () -> {
             int page = 1;
             int limit = 3;
-            Map<String, ZaSysPlatform> platformMap = zaSysPlatformService.selectZaSysPlatformList(new ZaSysPlatform())
-                    .stream().collect(Collectors.toMap(ZaSysPlatform::getCode, ZaSysPlatform->ZaSysPlatform));
+            Map<String, ZaPlugin> platformMap = zaPluginService.selectZaPluginList(new ZaPlugin())
+                    .stream().collect(Collectors.toMap(ZaPlugin::getCode, ZaPlugin->ZaPlugin));
             try{
                 while(true){
                     PageHelper.startPage(page, limit);
@@ -152,8 +152,8 @@ public class DeviceServiceImpl implements IDeviceService {
                         break;
                     }
                     for(ZaSysDevice sysDevice:list){
-                        ZaSysPlatform zaSysPlatform = platformMap.get(sysDevice.getPfCode());
-                        if(zaSysPlatform == null){
+                        ZaPlugin zaPlugin = platformMap.get(sysDevice.getPfCode());
+                        if(zaPlugin == null){
                             log.error("未找到平台 {} 信息", sysDevice.getPfCode());
                         }else {
                             // 设备档案同步与插件上报的设备消息使用同一种统一信封
@@ -166,7 +166,7 @@ public class DeviceServiceImpl implements IDeviceService {
                             ProcessInfo info = new ProcessInfo();
                             Date now = new Date();
                             info.setDevice(sysDevice);
-                            info.setPlatform(zaSysPlatform);
+                            info.setPlatform(zaPlugin);
                             info.setStartTime(now);
                             info.setEndTime(now);
                             info.setType(MessageConstants.MSG_TYPE_DEVICE_ADD);

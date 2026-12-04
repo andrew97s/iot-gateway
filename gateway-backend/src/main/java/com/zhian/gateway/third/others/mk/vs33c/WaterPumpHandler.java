@@ -13,7 +13,7 @@ import com.zhian.gateway.core.presence.PresenceSignal;
 import com.zhian.gateway.core.presence.bo.SyncDevice;
 import com.zhian.gateway.core.presence.util.DeviceUtil;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.third.common.constants.AlarmType;
 import com.zhian.gateway.third.common.constants.DeviceType;
@@ -52,7 +52,7 @@ public class WaterPumpHandler extends BasePlatformHandler<WaterPumpFrame> implem
     private volatile WaterPumpServer server;
 
     @Override
-    public synchronized boolean start(ZaSysPlatform platform) {
+    public synchronized boolean start(ZaPlugin platform) {
         this.platform = platform;
         int port = platform.getPort() == null || platform.getPort() <= 0
                 ? WaterPumpConsts.DEFAULT_PORT : platform.getPort();

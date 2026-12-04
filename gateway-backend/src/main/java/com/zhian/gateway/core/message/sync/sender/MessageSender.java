@@ -1,6 +1,6 @@
 package com.zhian.gateway.core.message.sync.sender;
 
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 
 /**
  * 消息推送服务
@@ -16,7 +16,7 @@ public interface MessageSender {
      * @param platform the za sys platform
      * @return the boolean
      */
-    boolean start(ZaSysPlatform platform);
+    boolean start(ZaPlugin platform);
 
     /**
      * stop

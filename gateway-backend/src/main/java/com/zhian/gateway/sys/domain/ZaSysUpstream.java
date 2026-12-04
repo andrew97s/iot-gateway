@@ -81,9 +81,9 @@ public class ZaSysUpstream implements Serializable {
         return configObject == null ? new JSONObject() : configObject;
     }
 
-    /** 转换为发送器所需的 ZaSysPlatform 配置载体（复用既有 MessageSender 实现） */
-    public ZaSysPlatform toPlatformConfig() {
-        ZaSysPlatform platform = new ZaSysPlatform();
+    /** 转换为发送器所需的 ZaPlugin 配置载体（复用既有 MessageSender 实现） */
+    public ZaPlugin toPlatformConfig() {
+        ZaPlugin platform = new ZaPlugin();
         platform.setId(id);
         platform.setName(name);
         platform.setCode(code);

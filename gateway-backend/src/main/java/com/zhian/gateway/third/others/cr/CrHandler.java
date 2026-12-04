@@ -3,7 +3,7 @@ package com.zhian.gateway.third.others.cr;
 import cn.hutool.core.util.StrUtil;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.consts.DeviceTypeEnum;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.core.plugin.PluginHealthResult;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.core.presence.bo.SyncDevice;
@@ -27,7 +27,7 @@ public class CrHandler extends BasePlatformHandler<Object> {
     private CrConnector connector = new CrConnector();
 
     @Override
-    public boolean start(ZaSysPlatform platform) {
+    public boolean start(ZaPlugin platform) {
         syncModuleDevice();
         return connector.connectPort(SerialPortUtil.searchCrDevice());
     }

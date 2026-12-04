@@ -2,10 +2,10 @@ package com.zhian.gateway.core.plugin.runtime;
 
 import com.zhian.gateway.sys.domain.ZaPlatformLog;
 import com.zhian.gateway.sys.domain.ZaSysError;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.sys.service.IZaPlatformLogService;
 import com.zhian.gateway.sys.service.IZaSysErrorService;
-import com.zhian.gateway.sys.service.IZaSysPlatformService;
+import com.zhian.gateway.sys.service.IZaPluginService;
 import com.zhian.gateway.system.service.ISysConfigService;
 import com.zhian.gateway.core.plugin.PluginHealthResult;
 import com.zhian.gateway.core.plugin.ThirdApplicationRunner;
@@ -50,7 +50,7 @@ public class PluginHealthMonitor {
     );
 
     @Autowired
-    private IZaSysPlatformService platformService;
+    private IZaPluginService platformService;
     @Autowired
     private IZaPlatformLogService platformLogService;
     @Autowired
@@ -71,15 +71,15 @@ public class PluginHealthMonitor {
         }
         nextSweepAt = now + intervalSeconds * 1000L;
 
-        ZaSysPlatform query = new ZaSysPlatform();
+        ZaPlugin query = new ZaPlugin();
         query.setStatus("1");
-        List<ZaSysPlatform> enabled = platformService.selectZaSysPlatformList(query);
-        for (ZaSysPlatform platform : enabled) {
+        List<ZaPlugin> enabled = platformService.selectZaPluginList(query);
+        for (ZaPlugin platform : enabled) {
             inspect(platform);
         }
     }
 
-    private void inspect(ZaSysPlatform platform) {
+    private void inspect(ZaPlugin platform) {
         String code = platform.getCode();
         ReentrantLock lock = runtimeRegistry.lifecycleLock(code);
         if (!lock.tryLock()) {
@@ -92,7 +92,7 @@ public class PluginHealthMonitor {
         }
     }
 
-    private void doInspect(ZaSysPlatform platform) {
+    private void doInspect(ZaPlugin platform) {
         String code = platform.getCode();
         PluginRuntimeSnapshot before = runtimeRegistry.get(code);
         if (before == null || before.getState() == PluginState.STOPPED) {

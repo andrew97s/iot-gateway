@@ -11,7 +11,7 @@ import com.zhian.gateway.consts.DeviceConstants;
 import com.zhian.gateway.core.message.bo.Message;
 import com.zhian.gateway.core.message.bo.MsgProcessContext;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.core.plugin.PluginHealthResult;
 import com.zhian.gateway.sys.utils.MessageUtil;
 import com.zhian.gateway.third.common.BasePlatformHandler;
@@ -61,7 +61,7 @@ public class JadebirdInnerHandler extends BasePlatformHandler {
     private static final int LOG_BODY_LIMIT = 512;
 
     @Override
-    public boolean start(ZaSysPlatform platform) {
+    public boolean start(ZaPlugin platform) {
         super.start(platform);
         if (StrUtil.equals(platform.getConfigStr("useMQ") , "false")) {
             useMQ = false;

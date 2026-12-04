@@ -5,7 +5,7 @@ import com.alibaba.fastjson2.JSONObject;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.exception.base.BaseException;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.core.plugin.PluginHealthResult;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.core.presence.bo.SyncDevice;
@@ -29,7 +29,7 @@ public class RocV2Handler extends BasePlatformHandler<Object> {
 
     public static final String PROTOCOL_NAME = "roc_v2";
     // 目标 WebSocket 服务器地址
-    public static ZaSysPlatform platform;
+    public static ZaPlugin platform;
     private static Boolean running = false;
 
     public static FmConnector connector;
@@ -43,7 +43,7 @@ public class RocV2Handler extends BasePlatformHandler<Object> {
     }
 
     @Override
-    public boolean start(ZaSysPlatform platform) {
+    public boolean start(ZaPlugin platform) {
         log.info("启动人脸识别服务(V2)");
         RocV2Handler.platform = platform;
 

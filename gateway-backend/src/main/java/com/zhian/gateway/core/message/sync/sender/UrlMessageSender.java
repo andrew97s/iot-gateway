@@ -4,7 +4,7 @@ import cn.hutool.http.HttpRequest;
 import cn.hutool.http.HttpResponse;
 import com.alibaba.fastjson2.JSON;
 import com.zhian.gateway.common.utils.StringUtils;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import lombok.extern.slf4j.Slf4j;
 
 import java.net.InetSocketAddress;
@@ -32,14 +32,14 @@ public class UrlMessageSender implements MessageSender {
     private static final int MAX_TIMEOUT_SECONDS = 120;
     private static final int ERROR_BODY_LIMIT = 200;
 
-    private volatile ZaSysPlatform platform;
+    private volatile ZaPlugin platform;
 
-    public UrlMessageSender(ZaSysPlatform platform) {
+    public UrlMessageSender(ZaPlugin platform) {
         this.platform = platform;
     }
 
     @Override
-    public boolean start(ZaSysPlatform platform) {
+    public boolean start(ZaPlugin platform) {
         if (platform != null) {
             this.platform = platform;
         }

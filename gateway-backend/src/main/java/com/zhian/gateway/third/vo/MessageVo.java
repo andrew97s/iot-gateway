@@ -1,6 +1,6 @@
 package com.zhian.gateway.third.vo;
 
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import lombok.Data;
 
 import java.util.Date;
@@ -13,7 +13,7 @@ public class MessageVo {
     /**
      * 平台代码
      */
-    private ZaSysPlatform platform;
+    private ZaPlugin platform;
 
     /**
      * 消息类型

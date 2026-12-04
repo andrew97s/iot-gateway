@@ -7,7 +7,7 @@ import com.alibaba.fastjson2.JSONObject;
 import com.zhian.gateway.common.constant.Constants;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.core.presence.bo.SyncDevice;
 import com.zhian.gateway.core.presence.util.DeviceUtil;
@@ -38,7 +38,7 @@ public class MkLoraHandler extends BasePlatformHandler<MkLoraReportMsg> {
     private volatile MkLoraTcpServer server;
 
     @Override
-    public synchronized boolean start(ZaSysPlatform platform) {
+    public synchronized boolean start(ZaPlugin platform) {
         stop();
         try {
             int port = resolvePort(platform);
@@ -166,7 +166,7 @@ public class MkLoraHandler extends BasePlatformHandler<MkLoraReportMsg> {
         return MkLoraConsts.GATEWAY_CODE_PREFIX + sourceIp.replace("." , "").trim();
     }
 
-    private int resolvePort(ZaSysPlatform platform) {
+    private int resolvePort(ZaPlugin platform) {
         if (platform != null && platform.getPort() != null && platform.getPort() > 0) {
             return platform.getPort();
         }

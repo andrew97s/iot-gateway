@@ -7,7 +7,7 @@ import cn.hutool.http.HttpUtil;
 import cn.hutool.http.Method;
 import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONObject;
-import com.zhian.gateway.sys.domain.ZaSysPlatform;
+import com.zhian.gateway.sys.domain.ZaPlugin;
 import lombok.extern.slf4j.Slf4j;
 
 import java.nio.charset.StandardCharsets;
@@ -52,7 +52,7 @@ public class JBApiUtil {
      *
      * @param platform the platform
      */
-    public JBApiUtil(ZaSysPlatform platform) {
+    public JBApiUtil(ZaPlugin platform) {
 
         platform.setConfig(platform.getConfig());
 
