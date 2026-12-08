@@ -11,8 +11,8 @@ public class DefaultValue {
     public static final String FACILITY_TYPE ="currencyComponent";
 
 
-    /** 未注册的事件归属告警代码 **/
-    public static final String ALARM_TYPE ="450401";
+    /** 未登记告警归属的默认事件（产生）编码 **/
+    public static final String ALARM_TYPE = "410001";
 
 
     /** 默认数据添加人 **/

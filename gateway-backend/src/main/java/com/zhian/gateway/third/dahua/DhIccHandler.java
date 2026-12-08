@@ -10,6 +10,7 @@ import com.zhian.gateway.core.message.builder.MessageBuilder;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.third.common.BasePlatformHandler;
+import com.zhian.gateway.third.common.constants.ControlConstants;
 import com.zhian.gateway.third.common.vo.CarIoMsg;
 import com.zhian.gateway.third.common.vo.DoorIoMsg;
 import com.zhian.gateway.third.common.vo.ViCallRecord;
@@ -146,20 +147,20 @@ public class DhIccHandler extends BasePlatformHandler {
         }
 
         //流地址自动拼接，默认ws协议,支持参数请求http协议
-        if(ControlVo.CMD_STREAM.equalsIgnoreCase(controlVo.getCommand())){
+        if(ControlConstants.CMD_STREAM.equalsIgnoreCase(controlVo.getCommand())){
             return iccService.realPlay(camera);
-        }else if(ControlVo.CMD_PLAY_BACK.equalsIgnoreCase(controlVo.getCommand())){
+        }else if(ControlConstants.CMD_PLAY_BACK.equalsIgnoreCase(controlVo.getCommand())){
             return iccService.queryRecordStream(camera, controlVo.getValue());
-        }else if(ControlVo.CMD_RECORDS.equalsIgnoreCase(controlVo.getCommand())){
+        }else if(ControlConstants.CMD_RECORDS.equalsIgnoreCase(controlVo.getCommand())){
             return iccService.queryRecords(camera, controlVo.getValue());
-        }else if (ControlVo.CMD_SNAP.equalsIgnoreCase(controlVo.getCommand())) {
+        }else if (ControlConstants.CMD_SNAP.equalsIgnoreCase(controlVo.getCommand())) {
             String url = iccService.snapPicture(camera, 0);
             if(url != null){
                 return iccService.responseImage(url);
             }else{
                 return R.error("读取图片失败");
             }
-        }else if (ControlVo.CMD_PTZ.equalsIgnoreCase(controlVo.getCommand())) {
+        }else if (ControlConstants.CMD_PTZ.equalsIgnoreCase(controlVo.getCommand())) {
             //云台控制
             iccService.ptz(camera, controlVo.getValue(), platform);
             return R.success();

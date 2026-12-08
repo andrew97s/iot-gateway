@@ -6,6 +6,8 @@ import cn.hutool.core.util.StrUtil;
 import cn.hutool.http.HttpUtil;
 import com.alibaba.fastjson2.JSON;
 import com.zhian.gateway.common.constant.Constants;
+import com.zhian.gateway.consts.AlarmBigType;
+import com.zhian.gateway.core.message.bo.AlarmPayload;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.consts.DeviceTypeEnum;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
@@ -14,6 +16,7 @@ import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
 import com.zhian.gateway.core.presence.bo.SyncDevice;
 import com.zhian.gateway.core.presence.util.DeviceUtil;
+import com.zhian.gateway.third.common.constants.ControlConstants;
 import com.zhian.gateway.third.hk.ezviz.vo.*;
 import com.zhian.gateway.third.vo.ControlVo;
 import lombok.extern.slf4j.Slf4j;
@@ -95,7 +98,7 @@ public class EzvizHandler extends BasePlatformHandler<WebhookReq> {
     @Override
     public R doControl(ControlVo controlVo) {
         // 获取流播放地址
-        if (ControlVo.CMD_STREAM.equals(controlVo.getCommand())) {
+        if (ControlConstants.CMD_STREAM.equals(controlVo.getCommand())) {
             // 创建&执行拉流请求
             FetchDeviceStreamReq req = new FetchDeviceStreamReq();
             req.setAccessToken(fetchToken());
@@ -154,8 +157,7 @@ public class EzvizHandler extends BasePlatformHandler<WebhookReq> {
                             .map(AlarmBody.Picture::getUrl)
                             .collect(Collectors.joining(","));
                 }
-                // 推送告警消息
-                reportAlarm(device, alarmBody.getAlarmType(), alarmBody.getAlarmType(), imageUrl);
+                reportEzvizAlarm(device, alarmBody.getAlarmType(), imageUrl);
                 break;
             // 设备在离线
             case MSG_TYPE_ONLINE:
@@ -246,5 +248,33 @@ public class EzvizHandler extends BasePlatformHandler<WebhookReq> {
         }
 
         return token;
+    }
+
+    /**
+     * 萤石告警码是英文。火警、故障按字面归类，其余按事件；名称里带恢复的走恢复状态。
+     */
+    private void reportEzvizAlarm(ZaSysDevice device, String alarmType, String imageUrl) {
+        int category = AlarmBigType.EVENT.getCategory();
+        boolean recovered = false;
+        if (ALARM_TYPE_FIRE.equals(alarmType) || ALARM_TYPE_FIRE_TRIG.equals(alarmType)
+                || ALARM_TYPE_SMOKE_ALARM.equals(alarmType) || ALARM_TYPE_FIREREST.equals(alarmType)) {
+            category = AlarmBigType.FIRE.getCategory();
+            recovered = ALARM_TYPE_FIREREST.equals(alarmType);
+        } else if (ALARM_TYPE_SHELTER.equals(alarmType) || ALARM_TYPE_VIDEO_LOSS.equals(alarmType)
+                || ALARM_TYPE_UNDER_VOLTAGE.equals(alarmType) || ALARM_TYPE_DEV_FAILURE.equals(alarmType)
+                || ALARM_TYPE_DEV_TAMPERING.equals(alarmType) || ALARM_TYPE_DEV_TAMPER_RECOVER.equals(alarmType)
+                || ALARM_TYPE_DEV_SIM_EXCEP.equals(alarmType) || ALARM_TYPE_DEV_SIM_RECOV.equals(alarmType)
+                || ALARM_TYPE_HDD_FULL.equals(alarmType) || ALARM_TYPE_HDD_FREE.equals(alarmType)
+                || ALARM_TYPE_HDD_EXCEPTION.equals(alarmType) || ALARM_TYPE_HDD_RECOV.equals(alarmType)) {
+            category = AlarmBigType.FAULT.getCategory();
+            recovered = ALARM_TYPE_DEV_TAMPER_RECOVER.equals(alarmType)
+                    || ALARM_TYPE_DEV_SIM_RECOV.equals(alarmType)
+                    || ALARM_TYPE_HDD_FREE.equals(alarmType)
+                    || ALARM_TYPE_HDD_RECOV.equals(alarmType);
+        } else if (ALARM_TYPE_CLEAR.equals(alarmType)) {
+            recovered = true;
+        }
+        String state = recovered ? AlarmPayload.STATE_RECOVERED : AlarmPayload.STATE_ACTIVE;
+        reportAlarm(device, alarmType, alarmType, imageUrl, state, category);
     }
 }

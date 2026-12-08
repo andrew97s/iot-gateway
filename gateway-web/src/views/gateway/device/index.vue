@@ -155,12 +155,12 @@
           </el-select>
         </el-form-item>
         <el-form-item label="参数">
-          <el-input v-model="controlForm.value" clearable placeholder="可选。启停填 on/off，屏蔽填 1/0" />
+          <el-input v-model="controlForm.value" clearable placeholder="" />
         </el-form-item>
       </el-form>
       <div class="control-result" v-if="controlResult">
         <div class="section-title">返回结果</div>
-        <pre>{{ controlResult }}</pre>
+        <div class="json-view"><JsonPretty :data="controlResult" show-icon /></div>
       </div>
       <template #footer>
         <el-button @click="controlOpen = false">关闭</el-button>
@@ -267,11 +267,8 @@
 
           <el-tab-pane label="告警信息" lazy name="alarm">
             <section class="detail-section">
-              <div class="section-title-row">
-                <div class="gw-muted gw-small">展示该设备最近 20 条告警记录</div>
-                <el-button icon="Refresh" :loading="alarmLoading" size="small" @click="loadAlarms(true)">刷新</el-button>
-              </div>
-              <el-table :data="alarmRecords" max-height="520" size="small" v-loading="alarmLoading && !alarmRecords.length">
+
+              <el-table :data="alarmRecords" max-height="520" size="small" v-loading="alarmLoading">
                 <el-table-column type="expand" width="42">
                   <template #default="{ row }">
                     <div class="alarm-raw">
@@ -291,17 +288,42 @@
                 <el-table-column label="告警名称" min-width="120" show-overflow-tooltip>
                   <template #default="{ row }">{{ row.name || row.code || '-' }}</template>
                 </el-table-column>
-
                 <el-table-column label="告警描述" min-width="180" show-overflow-tooltip>
                   <template #default="{ row }">{{ row.desc || '-' }}</template>
+                </el-table-column>
+                <el-table-column align="center" label="图片" width="72">
+                  <template #default="{ row }">
+                    <el-image
+                      class="alarm-pic"
+                      fit="cover"
+                      :hide-on-click-modal="true"
+                      preview-teleported
+                      :preview-src-list="alarmPics(row)"
+                      :src="alarmPics(row)[0]"
+                      @click.stop
+                      v-if="alarmPics(row).length"
+                    />
+                    <span class="gw-muted" v-else>—</span>
+                  </template>
                 </el-table-column>
                 <el-table-column label="告警时间" width="160">
                   <template #default="{ row }">
                     <span class="gw-mono gw-small">{{ formatTimestamp(row.timestamp) }}</span>
                   </template>
                 </el-table-column>
+                <template #empty>
+                  <span class="gw-muted gw-small">该设备暂无告警记录</span>
+                </template>
               </el-table>
-              <el-empty description="该设备暂无告警记录" :image-size="72" v-if="!alarmLoading && !alarmRecords.length" />
+              <div class="gw-table-foot" v-show="alarmTotal > 0">
+                <pagination
+                  v-model:limit="alarmQuery.pageSize"
+                  v-model:page="alarmQuery.pageNum"
+                  :auto-scroll="false"
+                  :total="alarmTotal"
+                  @pagination="loadAlarms()"
+                />
+              </div>
             </section>
           </el-tab-pane>
 
@@ -341,10 +363,7 @@
 
           <el-tab-pane label="在线记录" lazy name="presence">
             <section class="detail-section">
-              <div class="section-title-row">
-                <div class="gw-muted gw-small">{{ presenceHeldText }}<template v-if="presenceReason"> · {{ presenceReason }}</template></div>
-                <el-button icon="Refresh" :loading="presenceLoading" size="small" @click="loadPresence(true)">刷新</el-button>
-              </div>
+
               <el-table :data="presenceRows" max-height="460" size="small" v-loading="presenceLoading && !presenceRows.length">
                 <el-table-column label="发生时间" width="170">
                   <template #default="{ row }">
@@ -477,7 +496,7 @@ import { selectPlatform } from '@/api/sys/platform'
 import { selectUpstream, getUpstreamStatus } from '@/api/sys/upstream'
 import { listMessagePushLogs } from '@/api/sys/message'
 import { deviceTypeApi, monitorTypeApi } from '@/api/sys/businessType'
-import { alarmCategoryLabel, alarmCategoryTag, pushTypeLabel, fmtNumber, copyText as copyToClipboard } from '@/utils/gateway'
+import { alarmCategoryLabel, alarmCategoryTag, pushTypeLabel, fmtNumber, previewPicSrcs, copyText as copyToClipboard } from '@/utils/gateway'
 
 const { proxy } = getCurrentInstance()
 const jsonPlaceholder = '{ "channelNo": 3 }'
@@ -541,13 +560,11 @@ const editRules = {
 }
 
 const CONTROL_COMMANDS = [
-  { value: 'reset', label: '复位 reset' },
-  { value: 'mute', label: '消音 mute' },
-  { value: 'power', label: '启停 power' },
-  { value: 'shield', label: '屏蔽 shield' },
-  { value: 'manual', label: '手自动 manual' },
-  { value: 'qry', label: '查询 qry' },
-  { value: 'set', label: '参数下发 set' }
+  { value: 'reset', label: '复位' },
+  { value: 'mute', label: '消音' },
+  { value: 'stream', label: '设备拉流' },
+  { value: 'snap', label: '截图' },
+  { value: 'set', label: '参数下发' },
 ]
 const controlOpen = ref(false)
 const controlLoading = ref(false)
@@ -574,7 +591,9 @@ const telemetryUpdatedAt = ref(null)
 const telemetryLoading = ref(false)
 const telemetryPollingError = ref(false)
 const alarmRecords = ref([])
+const alarmTotal = ref(0)
 const alarmLoading = ref(false)
+const alarmQuery = reactive({ pageNum: 1, pageSize: 10 })
 const presenceRows = ref([])
 const presenceTotal = ref(0)
 const presenceLoading = ref(false)
@@ -717,6 +736,9 @@ async function copyText(text, label) {
 function copyAlarmRaw(row) {
   return copyText(prettyJson(row?.rawContent), '告警原始消息')
 }
+function alarmPics(row) {
+  return previewPicSrcs({ picUrl: row?.picUrl })
+}
 function monitorType(code) {
   return monitorTypes.value.find((t) => t.code === code)
 }
@@ -796,16 +818,21 @@ async function loadTelemetry(manual = false) {
 }
 async function loadAlarms(manual = false) {
   const deviceId = detailDevice.value?.id
-  if (!deviceId || alarmLoading.value) return
+  if (!deviceId) return
   const requestId = ++alarmRequestId
   alarmLoading.value = true
   try {
-    const res = await getDeviceAlarms(deviceId)
+    const res = await getDeviceAlarms(deviceId, {
+      pageNum: alarmQuery.pageNum,
+      pageSize: alarmQuery.pageSize
+    })
     if (requestId !== alarmRequestId || !detailOpen.value || detailDevice.value?.id !== deviceId) return
-    alarmRecords.value = res.data || []
+    const data = res.data || {}
+    alarmRecords.value = data.rows || []
+    alarmTotal.value = Number(data.total || 0)
     if (manual) proxy.$modal.msgSuccess('告警记录已刷新')
   } catch {
-    if (manual) proxy.$modal.msgError('告警记录刷新失败')
+    if (manual && requestId === alarmRequestId) proxy.$modal.msgError('告警记录刷新失败')
   } finally {
     if (requestId === alarmRequestId) alarmLoading.value = false
   }
@@ -861,6 +888,9 @@ async function openDetail(row) {
   telemetryUpdatedAt.value = null
   telemetryPollingError.value = false
   alarmRecords.value = []
+  alarmTotal.value = 0
+  alarmQuery.pageNum = 1
+  alarmQuery.pageSize = 10
   presenceRows.value = []
   presenceTotal.value = 0
   presenceSince.value = null
@@ -920,7 +950,7 @@ async function submitControl() {
       command: controlForm.command,
       value: controlForm.value
     })
-    controlResult.value = JSON.stringify(res, null, 2)
+    controlResult.value = res
     proxy.$modal.msgSuccess(res.msg || '指令已下发')
   } catch (e) {
     controlResult.value = typeof e === 'string' ? e : e?.message || '下发失败'
@@ -1225,6 +1255,13 @@ onBeforeUnmount(() => {
 }
 .alarm-raw {
   padding: 12px 20px 16px 62px;
+}
+.alarm-pic {
+  width: 40px;
+  height: 40px;
+  border-radius: 4px;
+  cursor: pointer;
+  vertical-align: middle;
 }
 .section-title-row {
   display: flex;

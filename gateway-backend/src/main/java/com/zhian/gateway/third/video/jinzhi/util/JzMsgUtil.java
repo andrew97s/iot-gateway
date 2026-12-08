@@ -12,6 +12,7 @@ import com.zhian.gateway.common.config.ZhianConfig;
 import com.zhian.gateway.common.constant.Constants;
 import com.zhian.gateway.common.utils.DateUtils;
 import com.zhian.gateway.common.utils.spring.SpringUtils;
+import com.zhian.gateway.consts.AlarmBigType;
 import com.zhian.gateway.consts.DeviceTypeEnum;
 import com.zhian.gateway.consts.MessageConstants;
 import com.zhian.gateway.core.message.bo.MsgProcessContext;
@@ -318,7 +319,8 @@ public class JzMsgUtil {
 
             event.remove("pics");
 
-            SpringUtils.getBean(JinZhiHandler.class).reportAlarm(zaSysDevice,eventType, "", alarmImg);
+            SpringUtils.getBean(JinZhiHandler.class).reportAlarm(
+                    zaSysDevice, eventType, "", alarmImg,"", AlarmBigType.WARNING.getCategory());
         }
     }
 
@@ -367,7 +369,8 @@ public class JzMsgUtil {
 
         String alarmCode = param.getString("alarmType");
 
-        SpringUtils.getBean(JinZhiHandler.class).reportAlarm(zaSysDevice,alarmCode, "", alarmImg);
+        SpringUtils.getBean(JinZhiHandler.class).reportAlarm(
+                zaSysDevice, alarmCode, "", alarmImg , "" , AlarmBigType.WARNING.getCategory());
     }
 
     /**
@@ -404,7 +407,8 @@ public class JzMsgUtil {
         }
 
         //  告警类型
-        SpringUtils.getBean(JinZhiHandler.class).reportAlarm(zaSysDevice, eventType, "alarmImg", alarmImg);
+        SpringUtils.getBean(JinZhiHandler.class).reportAlarm(
+                zaSysDevice, eventType, "alarmImg", alarmImg , "", AlarmBigType.WARNING.getCategory());
     }
 
     /**
@@ -536,6 +540,10 @@ public class JzMsgUtil {
                 .heartbeatTimeoutSec(300)
                 .ip(ip)
                 .remark(JSONObject.toJSONString(remark)).build();
+        if (StrUtil.isBlank(mac)) {
+            log.error("视频网关同步失败,Mac为空!");
+            return null;
+        }
         ZaSysDevice gateway = DeviceUtil.syncDevice(syncDevice);
 
         JinZhiHandler.sessionMap.put(mac, session);

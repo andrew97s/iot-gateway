@@ -21,6 +21,7 @@ import com.zhian.gateway.sys.domain.ZaSysError;
 import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
+import com.zhian.gateway.third.common.constants.ControlConstants;
 import com.zhian.gateway.third.common.constants.DeviceType;
 import com.zhian.gateway.third.hk.platform.consts.PlatformConstants;
 import com.zhian.gateway.third.hk.platform.vo.*;
@@ -265,27 +266,27 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
         }
         switch (controlVo.getCommand()) {
             // 拉流
-            case ControlVo.CMD_STREAM: {
+            case ControlConstants.CMD_STREAM: {
                 return fetchStream(camera);
             }
             // 回放
-            case ControlVo.CMD_PLAY_BACK: {
+            case ControlConstants.CMD_PLAY_BACK: {
                 return fetchPlayback(camera, controlVo);
             }
             // 查询回放记录
-            case ControlVo.CMD_RECORDS: {
+            case ControlConstants.CMD_RECORDS: {
                 return fetchPlayRecords(controlVo);
             }
             // 截图
-            case ControlVo.CMD_SNAP: {
+            case ControlConstants.CMD_SNAP: {
                 return fetchSnapshot(camera);
             }
             // 云台控制
-            case ControlVo.CMD_PTZ: {
+            case ControlConstants.CMD_PTZ: {
                 return ptz(camera, controlVo.getValue());
             }
             // 查询
-            case ControlVo.CMD_QRY: {
+            case ControlConstants.CMD_QRY: {
                 return qryFaceRecords(controlVo.getValue());
             }
             default:

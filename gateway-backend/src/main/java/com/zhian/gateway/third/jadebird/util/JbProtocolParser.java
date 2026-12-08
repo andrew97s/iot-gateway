@@ -10,6 +10,8 @@ import com.zhian.gateway.common.exception.ServiceException;
 import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.common.utils.spring.SpringUtils;
 import com.zhian.gateway.consts.DeviceConstants;
+import com.zhian.gateway.consts.AlarmBigType;
+import com.zhian.gateway.core.message.bo.AlarmPayload;
 import com.zhian.gateway.core.message.bo.Message;
 import com.zhian.gateway.core.message.bo.TelemetryPayload;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
@@ -217,16 +219,16 @@ public class JbProtocolParser {
         if (StrUtil.equals(event, "alarm")) {
             List<StatInfo> stat = msg.getStat();
             for (StatInfo st : stat) {
-                Optional<ZaAlarmType> type = typeMapping.resolveAlarmType("jb", st.getVal() + "");
-                if (!type.isPresent()) {
-                    log.info("提取青鸟告警事件类型失败:{}未注册告警类型!", st.getVal());
-                    continue;
-                }
-                // TODO 针对阈值预警 ，告警描述可能需要修改
-                String desc = "";
+                Integer alarmType = st.getVal();
 
-                // 新的设备告警
-                msgList.add(MessageBuilder.buildAlarm(device, type.get(), desc, ""));
+
+                TypeMappingService.AlarmHit hit = typeMapping.matchAlarm(
+                        "jb", st.getVal() + "", null, false);
+                // TODO 针对阈值预警 ，告警描述可能需要修改
+                String desc = hit.isMatched() ? "" : "未登记告警（" + st.getVal() + "）";
+                boolean recovered = AlarmBigType.isRecovered(hit.getType().getCode(), hit.getType().getName());
+                String state = recovered ? AlarmPayload.STATE_RECOVERED : AlarmPayload.STATE_ACTIVE;
+                msgList.add(MessageBuilder.buildAlarm(device, hit.getType(), desc, "", state));
             }
         }
 
@@ -312,7 +314,10 @@ public class JbProtocolParser {
         if (CollUtil.isEmpty(monitorMsg.getStat())) {
             if (WIM_TYPE_CODES.contains(device.getType()) || WM_TYPE_CODES.contains(device.getType())) {
                 // 无线输入输出模块的空包，做停止处理
-                message = MessageBuilder.buildAlarm(device, null, "空包处理设备停止", null);
+                TypeMappingService typeMapping = SpringUtils.getBean(TypeMappingService.class);
+                TypeMappingService.AlarmHit hit = typeMapping.matchAlarm(
+                        "jb", null, AlarmBigType.EVENT.getCategory(), false);
+                message = MessageBuilder.buildAlarm(device, hit.getType(), "空包处理设备停止", null);
             }
 
             //恢复无线设备的故障状态

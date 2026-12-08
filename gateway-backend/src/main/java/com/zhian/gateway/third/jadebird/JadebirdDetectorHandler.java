@@ -6,16 +6,15 @@ import com.alibaba.fastjson2.JSONObject;
 import com.zhian.gateway.common.constant.Constants;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.utils.StringUtils;
-import com.zhian.gateway.common.utils.spring.SpringUtils;
+import com.zhian.gateway.consts.AlarmBigType;
 import com.zhian.gateway.consts.AlarmConstants;
 import com.zhian.gateway.consts.DeviceTypeEnum;
 import com.zhian.gateway.consts.DictValue;
+import com.zhian.gateway.core.message.bo.AlarmPayload;
 import com.zhian.gateway.core.message.bo.MsgProcessContext;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
-import com.zhian.gateway.core.presence.DevicePresenceService;
-import com.zhian.gateway.sys.domain.ZaAlarmType;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaPlugin;
+import com.zhian.gateway.sys.service.TypeMappingService;
 import com.zhian.gateway.sys.utils.MessageUtil;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
@@ -43,8 +42,7 @@ public class JadebirdDetectorHandler extends BasePlatformHandler {
     public static final Integer OFFLINE_HOURS = 1;
 
     @Override
-    public DeviceSyncInfo  syncDeviceStatus()
-    {
+    public DeviceSyncInfo syncDeviceStatus() {
         ZaSysDevice dc = new ZaSysDevice();
         dc.setOnline(DictValue.DEVICE_ONLINE);
         dc.setType(DeviceTypeEnum.WGP.getCode());
@@ -160,7 +158,7 @@ public class JadebirdDetectorHandler extends BasePlatformHandler {
                     .ip(detector.getIp())
                     .remark(JSONObject.toJSONString(attr))
                     .build();
-           DeviceUtil.syncDevice(syncDevice);
+            DeviceUtil.syncDevice(syncDevice);
         }
     }
 
@@ -191,24 +189,19 @@ public class JadebirdDetectorHandler extends BasePlatformHandler {
         if (old != null) {
             alarmInfo.setAlarmType(old.getAlarmType());
             alarmInfo.setAlarmTypeName(old.getAlarmTypeName());
-        }
-        else {
+        } else {
             log.error("告警撤销处理失败,获取撤销告警信息为空!");
             return;
         }
 
         String typeCode = alarmInfo.getAlarmType().toString();
-        Optional<ZaAlarmType> type = typeMappingService.resolveAlarmType(
-                getCode(), typeCode + AlarmConstants.ALARM_SUFFIX_OFF
-        );
-        if (!type.isPresent()) {
-            String errMsg = String.format("处理青瞳告警失败,告警类型%s未注册!" , typeCode);
-            log.error(errMsg);
-            return;
-        }
 
-        MsgProcessContext.addMsg(
-                MessageBuilder.buildAlarm(detector , type.get() , old.getAlarmTypeDesc() +" 撤销" , null)
+        reportAlarm(
+                detector,
+                typeCode, "",
+                alarmInfo.getPicture1(),
+                AlarmPayload.STATE_RECOVERED,
+                AlarmBigType.WARNING.getCategory()
         );
 
         //清除缓存
@@ -241,15 +234,6 @@ public class JadebirdDetectorHandler extends BasePlatformHandler {
         }
 
         String typeCode = alarmInfo.getAlarmType().toString();
-        Optional<ZaAlarmType> type = typeMappingService.resolveAlarmType(
-                getCode(), typeCode + AlarmConstants.ALARM_SUFFIX_ON
-        );
-        if (!type.isPresent()) {
-            String errMsg = String.format("处理青瞳告警失败,告警类型%s未注册!" , typeCode);
-            log.error(errMsg);
-            return;
-        }
-
         String alarmPic = "";
         if (StrUtil.isNotBlank(alarmInfo.getPicture1())) {
             alarmPic += alarmInfo.getPicture1();
@@ -259,9 +243,8 @@ public class JadebirdDetectorHandler extends BasePlatformHandler {
             alarmPic += alarmInfo.getPicture2();
         }
 
-        MsgProcessContext.addMsg(
-                MessageBuilder.buildAlarm(detector , type.get() , alarmInfo.getAlarmTypeDesc() ,alarmPic)
-        );
+        reportAlarm(detector,typeCode,"",alarmPic,AlarmPayload.STATE_RECOVERED,AlarmBigType.WARNING.getCategory());
+
 
         //记录到缓存，反控时可以取消
         cache.setCacheMapValue(CACHE_MAP, "alarm_" + detector.getCode(), alarmInfo);

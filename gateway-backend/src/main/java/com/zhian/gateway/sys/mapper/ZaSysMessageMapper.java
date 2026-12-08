@@ -46,14 +46,12 @@ public interface ZaSysMessageMapper extends BaseMapper<ZaSysMessage>
                                              @Param("limit") int limit);
 
     /**
-     * 查询设备最近的告警消息。
+     * 查询设备告警消息，按主键倒序。条数由调用方的分页控制。
      *
      * @param deviceId 设备主键
-     * @param limit 最大返回条数
-     * @return 最近告警消息
+     * @return 告警消息
      */
-    List<ZaSysMessage> selectLatestAlarms(@Param("deviceId") Long deviceId,
-                                         @Param("limit") int limit);
+    List<ZaSysMessage> selectLatestAlarms(@Param("deviceId") Long deviceId);
 
     /**
      * 启动恢复用：最近的推送失败消息（pending=false）或尚未推送的消息（pending=true），按主键倒序。

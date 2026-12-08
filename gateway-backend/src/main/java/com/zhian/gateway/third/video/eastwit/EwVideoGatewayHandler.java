@@ -11,6 +11,7 @@ import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaSysError;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
+import com.zhian.gateway.third.common.constants.ControlConstants;
 import com.zhian.gateway.third.common.constants.DeviceType;
 import com.zhian.gateway.third.utils.VideoUtil;
 import com.zhian.gateway.third.video.eastwit.vo.GatewayVideoInfo;
@@ -140,15 +141,15 @@ public class EwVideoGatewayHandler extends BasePlatformHandler {
         }
         GatewayVideoInfo.DeviceInfo.PlayUrl playUrl = JSONObject.parseObject(camera.getRemark(), GatewayVideoInfo.DeviceInfo.PlayUrl.class);
         //流地址
-        if (ControlVo.CMD_STREAM.equalsIgnoreCase(controlVo.getCommand())) {
+        if (ControlConstants.CMD_STREAM.equalsIgnoreCase(controlVo.getCommand())) {
             return R.success(playUrl.getFlv());
-        } else if (ControlVo.CMD_PLAY_BACK.equalsIgnoreCase(controlVo.getCommand())) {
+        } else if (ControlConstants.CMD_PLAY_BACK.equalsIgnoreCase(controlVo.getCommand())) {
             return R.error("暂不支持回放");
-        } else if (ControlVo.CMD_RECORDS.equalsIgnoreCase(controlVo.getCommand())) {
+        } else if (ControlConstants.CMD_RECORDS.equalsIgnoreCase(controlVo.getCommand())) {
             return R.error("暂不支持回放");
-        } else if (ControlVo.CMD_PTZ.equalsIgnoreCase(controlVo.getCommand())) {
+        } else if (ControlConstants.CMD_PTZ.equalsIgnoreCase(controlVo.getCommand())) {
             return R.error("不支持云台控制");
-        } else if (ControlVo.CMD_SNAP.equalsIgnoreCase(controlVo.getCommand())) {
+        } else if (ControlConstants.CMD_SNAP.equalsIgnoreCase(controlVo.getCommand())) {
             //截图自己实现
             try {
                 String rtsp = playUrl.getRtsp();

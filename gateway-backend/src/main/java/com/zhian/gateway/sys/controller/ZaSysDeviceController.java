@@ -18,15 +18,14 @@ import com.zhian.gateway.common.utils.poi.ExcelUtil;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.github.pagehelper.Page;
 import com.github.pagehelper.PageHelper;
+import com.github.pagehelper.PageInfo;
 import org.springframework.beans.BeanUtils;
 import com.zhian.gateway.core.presence.DevicePresenceService;
-import com.zhian.gateway.sys.domain.ZaAlarmType;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.core.message.constants.MessageConstants;
 import com.zhian.gateway.sys.domain.ZaSysMessage;
 import com.zhian.gateway.sys.domain.vo.ZaSysDeviceVo;
 import com.zhian.gateway.sys.domain.ZaSysUpstream;
-import com.zhian.gateway.sys.mapper.ZaAlarmTypeMapper;
 import com.zhian.gateway.sys.mapper.ZaSysMessageMapper;
 import com.zhian.gateway.sys.mapper.ZaSysUpstreamMapper;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
@@ -61,8 +60,6 @@ public class ZaSysDeviceController extends BaseController
     private ZaSysUpstreamMapper upstreamMapper;
     @Autowired
     private ZaSysMessageMapper messageMapper;
-    @Autowired
-    private ZaAlarmTypeMapper alarmTypeMapper;
     @Autowired
     private DevicePresenceService presenceService;
     private static final String SYNC_STATUS_SYNCED = "synced";
@@ -355,29 +352,35 @@ public class ZaSysDeviceController extends BaseController
     }
 
     /**
-     * 获取设备最近的告警记录。
+     * 分页查询设备告警记录，按消息时间倒序。
      */
-    @ApiOperation("设备告警记录")
+    @ApiOperation("分页查询设备告警记录")
     @PreAuthorize("@ss.hasPermi('sys:device:list')")
     @GetMapping("/{id}/alarms")
-    public R alarms(@PathVariable("id") Long id)
+    public R alarms(@PathVariable("id") Long id,
+                    @RequestParam(defaultValue = "1") int pageNum,
+                    @RequestParam(defaultValue = "10") int pageSize)
     {
         ZaSysDevice device = deviceService.selectZaSysDeviceById(id);
         if (device == null) {
             return error("设备不存在");
         }
 
-        List<Map<String, Object>> records = new ArrayList<>();
-        List<ZaSysMessage> messages = messageMapper.selectLatestAlarms(id, 30);
-        Map<String, Integer> alarmCategories = new HashMap<>();
-        for (ZaAlarmType alarmType : alarmTypeMapper.selectList(null)) {
-            if (alarmType.getCode() != null) {
-                alarmCategories.put(alarmType.getCode(), alarmType.getType());
-            }
+        int page = Math.max(pageNum, 1);
+        int size = Math.min(Math.max(pageSize, 1), 100);
+        PageHelper.startPage(page, size);
+        List<ZaSysMessage> messages;
+        try {
+            messages = messageMapper.selectLatestAlarms(id);
+        } finally {
+            PageHelper.clearPage();
         }
+        PageInfo<ZaSysMessage> pageInfo = new PageInfo<>(messages);
+
+        List<Map<String, Object>> records = new ArrayList<>();
         for (ZaSysMessage message : messages) {
             List<JSONObject> unifiedMessages = parseUnifiedMessages(message.getUnifiedContent());
-            for (int i = unifiedMessages.size() - 1; i >= 0 && records.size() < 20; i--) {
+            for (int i = unifiedMessages.size() - 1; i >= 0; i--) {
                 JSONObject unified = unifiedMessages.get(i);
                 if (!"alarm".equalsIgnoreCase(unified.getString("type"))) {
                     continue;
@@ -396,8 +399,7 @@ public class ZaSysDeviceController extends BaseController
 
                 Map<String, Object> record = new LinkedHashMap<>();
                 record.put("messageId", unified.getString("id"));
-                String alarmCode = payload.getString("code");
-                record.put("code", alarmCode);
+                record.put("code", payload.getString("code"));
                 record.put("name", payload.getString("name"));
                 record.put("category", payload.getString("type"));
                 record.put("state", payload.getString("state"));
@@ -407,11 +409,11 @@ public class ZaSysDeviceController extends BaseController
                 record.put("rawContent", message.getContent());
                 records.add(record);
             }
-            if (records.size() >= 20) {
-                break;
-            }
         }
-        return success(records);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("rows", records);
+        body.put("total", pageInfo.getTotal());
+        return success(body);
     }
 
     private List<JSONObject> parseUnifiedMessages(String content)

@@ -1,12 +1,15 @@
 package com.zhian.gateway.core.presence.util;
 
 import cn.hutool.core.util.StrUtil;
+import com.alibaba.fastjson2.JSON;
 import com.zhian.gateway.common.constant.Constants;
 import com.zhian.gateway.common.core.cache.Cache;
 import com.zhian.gateway.common.utils.spring.SpringUtils;
 import com.zhian.gateway.consts.MessageConstants;
+import com.zhian.gateway.core.message.bo.Message;
 import com.zhian.gateway.core.message.bo.MsgProcessContext;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
+import com.zhian.gateway.core.message.sync.MessageDeliveryService;
 import com.zhian.gateway.core.presence.DevicePresenceService;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
@@ -89,26 +92,35 @@ public class DeviceUtil {
             device.setBizId(syncDevice.getId() != null ?  syncDevice.getId() + "" : null);
         }
 
+        Message deviceMessage = null;
         if (isUpdate && updated) {
             deviceService.updateZaSysDevice(device);
-            MsgProcessContext.addMsg(
-                    MessageBuilder.buildDevice(
-                            device ,
-                            MessageConstants.MSG_TYPE_DEVICE_UPD,
-                            "设备同步发现设备更新"
-                    )
+            deviceMessage = MessageBuilder.buildDevice(
+                    device,
+                    MessageConstants.MSG_TYPE_DEVICE_UPD,
+                    "设备同步发现设备更新"
             );
             log.info("发现设备({})发生变化,推送设备更新消息!" , device.getCode() );
         } else if (!isUpdate) {
-            log.info("发现新设备({}),推送设备新增消息!" , device.getCode() );
-            deviceService.insertZaSysDevice(device);
-            MsgProcessContext.addMsg(
-                    MessageBuilder.buildDevice(
-                            device ,
-                            MessageConstants.MSG_TYPE_DEVICE_ADD ,
-                            "设备同步发现新设备"
-                    )
-            );
+            ZaSysDevice saved = deviceService.insertIfAbsent(device);
+            if (saved == device) {
+                log.info("发现新设备({}),推送设备新增消息!" , device.getCode() );
+                deviceMessage = MessageBuilder.buildDevice(
+                        device ,
+                        MessageConstants.MSG_TYPE_DEVICE_ADD ,
+                        "设备同步发现新设备"
+                );
+            } else {
+                device = saved;
+            }
+        }
+
+        if (MsgProcessContext.isActive()) {
+            MsgProcessContext.addMsg(deviceMessage);
+        }
+        else {
+            SpringUtils.getBean(MessageDeliveryService.class)
+                    .submitStandalone(deviceMessage, JSON.toJSONString(syncDevice));
         }
 
         // 标记设备状态同步配置

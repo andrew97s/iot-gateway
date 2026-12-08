@@ -169,11 +169,20 @@
               <el-button icon="DocumentCopy" link type="primary" @click="copyValue(toPrettyJson(panel.data), panel.label)">复制</el-button>
             </div>
             <div class="gw-json-view">
-              <JsonPretty :data="panel.data" show-icon v-if="panel.data != null && panel.data !== ''" />
+              <JsonPretty :data="panel.data" :render-node-value="renderAlarmPicValue" show-icon v-if="panel.data != null && panel.data !== ''" />
               <span class="gw-muted" v-else>无内容</span>
             </div>
           </div>
         </div>
+        <el-image-viewer
+          :initial-index="picPreview.index"
+          teleported
+          :url-list="picPreview.urls"
+          :z-index="4000"
+          @close="picPreview.open = false"
+          hide-on-click-modal
+          v-if="picPreview.open"
+        />
 
         <template v-if="!isControlType(detail.type)">
           <div class="detail-label" style="margin-top: 16px">
@@ -281,7 +290,7 @@ import { listMessage, getMessage, listMessagePushLogs, messageTodayStats, retryM
 import { selectPlatform } from '@/api/sys/platform'
 import { deviceTypeApi } from '@/api/sys/businessType'
 import { selectUpstream } from '@/api/sys/upstream'
-import { MSG_TYPE_OPTIONS, SEND_FAILED, SEND_PART_FAILED, SEND_SUCCESS, SEND_UNSENT, msgTypeName, msgTypeLabel, msgTypeClass, groupMsgTypes, isSendFailed, isSendPartFailed, isSendSent, isSendUnsent, sendStatusClass, sendStatusText, pushTypeLabel, fmtNumber, toPrettyJson, copyText } from '@/utils/gateway'
+import { MSG_TYPE_OPTIONS, SEND_FAILED, SEND_PART_FAILED, SEND_SUCCESS, SEND_UNSENT, msgTypeName, msgTypeLabel, msgTypeClass, groupMsgTypes, isSendFailed, isSendPartFailed, isSendSent, isSendUnsent, sendStatusClass, sendStatusText, pushTypeLabel, fmtNumber, toPrettyJson, copyText, resolvePicSrc } from '@/utils/gateway'
 
 const { proxy } = getCurrentInstance()
 const route = useRoute()
@@ -385,6 +394,42 @@ function isControlType(type) {
 }
 function canRetry(row) {
   return !isControlType(row.type) && (isSendFailed(row.sendStatus) || isSendPartFailed(row.sendStatus))
+}
+const picPreview = reactive({ open: false, urls: [], index: 0 })
+function renderAlarmPicValue({ node, defaultValue }) {
+  if (node?.type !== 'content' || node.key !== 'picUrl' || typeof node.content !== 'string') return defaultValue
+  const parts = node.content.split(',').map((part) => part.trim()).filter(Boolean)
+  const urls = parts.map(resolvePicSrc).filter(Boolean)
+  if (!urls.length) return defaultValue
+  const children = ['"']
+  parts.forEach((text, index) => {
+    if (index > 0) children.push(',')
+    const src = resolvePicSrc(text)
+    if (!src) {
+      children.push(text)
+      return
+    }
+    children.push(
+      h(
+        'a',
+        {
+          class: 'json-pic-link',
+          href: src,
+          onClick: (event) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
+            event.preventDefault()
+            event.stopPropagation()
+            picPreview.urls = urls
+            picPreview.index = Math.max(0, urls.indexOf(src))
+            picPreview.open = true
+          }
+        },
+        text
+      )
+    )
+  })
+  children.push('"')
+  return h('span', children)
 }
 const detailPanels = computed(() => {
   const d = detail.value || {}
@@ -736,7 +781,6 @@ getList()
 }
 .cost-slow {
   color: #dc2626;
-  font-weight: 600;
 }
 .detail-meta {
   display: grid;
@@ -783,6 +827,15 @@ getList()
   font-size: 13px;
   color: #64748b;
   margin-bottom: 8px;
+}
+:deep(.json-pic-link) {
+  color: #2563eb;
+  cursor: pointer;
+  text-decoration: underline;
+  word-break: break-all;
+}
+:deep(.json-pic-link:hover) {
+  color: #1d4ed8;
 }
 @media (max-width: 900px) {
   .detail-grid,

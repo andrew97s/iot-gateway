@@ -13,6 +13,7 @@ import com.zhian.gateway.common.utils.file.TempFileStore;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
+import com.zhian.gateway.third.common.constants.ControlConstants;
 import com.zhian.gateway.third.video.jinzhi.JinZhiHandler;
 import com.zhian.gateway.third.video.jinzhi.JinzhiConst;
 import com.zhian.gateway.third.video.jinzhi.JinzhiWebSocket;
@@ -74,15 +75,15 @@ public class JzControlUtil {
 
         try {
             switch (controlVo.getCommand()) {
-                case ControlVo.CMD_STREAM:
+                case ControlConstants.CMD_STREAM:
                     return handleStream(netDevice, camera, controlVo);
-                case ControlVo.CMD_PLAY_BACK:
+                case ControlConstants.CMD_PLAY_BACK:
                     return handlePlayback(netDevice, camera, controlVo);
-                case ControlVo.CMD_RECORDS:
+                case ControlConstants.CMD_RECORDS:
                     return handleRecords(netDevice, camera, controlVo);
-                case ControlVo.CMD_SNAP:
+                case ControlConstants.CMD_SNAP:
                     return handleSnap(netDevice, camera, controlVo);
-                case ControlVo.CMD_PTZ:
+                case ControlConstants.CMD_PTZ:
                     return handlePtz(netDevice, camera, controlVo);
                 case "DHIPCTalkStartReq":
                     return handleDhStart(netDevice, camera, controlVo);

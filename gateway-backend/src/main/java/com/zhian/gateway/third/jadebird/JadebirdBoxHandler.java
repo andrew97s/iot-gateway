@@ -8,6 +8,7 @@ import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.common.utils.ip.IpUtils;
 import com.zhian.gateway.consts.AlarmConstants;
+import com.zhian.gateway.core.message.bo.AlarmPayload;
 import com.zhian.gateway.consts.DeviceTypeEnum;
 import com.zhian.gateway.core.message.bo.MsgProcessContext;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
@@ -156,11 +157,12 @@ public class JadebirdBoxHandler extends BasePlatformHandler<BoxMsg> {
                 }
                 MsgProcessContext.getProcessInfo().setDevice(sysDevice);
 
+                Integer eventState = alarmInfo.getEventState();
+                boolean recovered = eventState != null && eventState != 0;
                 String alarmCode = alarmInfo.getAlgorithmId()
-                        + (alarmInfo.getEventState() == 0
-                        ? AlarmConstants.ALARM_SUFFIX_ON
-                        : AlarmConstants.ALARM_SUFFIX_OFF);
-                reportAlarm(sysDevice, alarmCode, "", alarmInfo.getPicUrl());
+                        + (recovered ? AlarmConstants.ALARM_SUFFIX_OFF : AlarmConstants.ALARM_SUFFIX_ON);
+                String state = recovered ? AlarmPayload.STATE_RECOVERED : AlarmPayload.STATE_ACTIVE;
+                reportAlarm(sysDevice, alarmCode, "", alarmInfo.getPicUrl(), state);
                 break;
             }
             default:

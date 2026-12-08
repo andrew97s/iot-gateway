@@ -68,7 +68,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
           and t.unified_content is not null
           and t.unified_content != ''
         order by t.id desc
-        limit #{limit}
     </select>
 
     <select id="selectRecoverCandidates" resultMap="ZaSysMessageResult">

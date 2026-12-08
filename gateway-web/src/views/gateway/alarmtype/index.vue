@@ -102,7 +102,7 @@
     <el-dialog v-model="open" :title="form.id ? '修改告警类型' : '新增告警类型'" width="720px" append-to-body destroy-on-close>
       <el-form :model="form" label-width="108px" ref="formRef" :rules="rules" class="type-form">
         <el-form-item label="类型编码" prop="code">
-          <el-input v-model="form.code" placeholder="唯一编码，如 fire、smoke（同步上级平台使用）" :disabled="!!form.id" />
+          <el-input v-model="form.code" placeholder="六位 ABCCCC，如 110001、210001。各大类分别从 0001 编号；B：1产生 0恢复" :disabled="!!form.id" />
         </el-form-item>
         <el-form-item label="类型名称" prop="name">
           <el-input v-model="form.name" placeholder="如：火警" />

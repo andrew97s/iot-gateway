@@ -100,7 +100,7 @@ class MessageContractTest {
     void controlRecordsRealResultAndCommandId() {
         ControlVo vo = new ControlVo();
         vo.setEventId("CMD-42");
-        vo.setCommand(ControlVo.CMD_RESET);
+        vo.setCommand(ControlConstants.CMD_RESET);
         vo.setValue("1");
 
         JSONObject failed = JSON.parseObject(MessageEnvelopes.toJson(

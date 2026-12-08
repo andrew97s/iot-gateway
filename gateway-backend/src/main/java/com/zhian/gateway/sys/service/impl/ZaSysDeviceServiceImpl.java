@@ -28,6 +28,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -50,6 +51,9 @@ public class ZaSysDeviceServiceImpl extends ServiceImpl<ZaSysDeviceMapper, ZaSys
     private ZaSysDeviceMapper zaSysDeviceMapper;
     @Autowired
     private ZaSysTypeMapper zaSysTypeMapper;
+
+    /** 按插件编码 + 设备编码串行建档，避免两条心跳同时查空后各插一条。 */
+    private final ConcurrentHashMap<String, Object> insertLocks = new ConcurrentHashMap<>();
 
     @PostConstruct
     public void reCache() {
@@ -139,6 +143,27 @@ public class ZaSysDeviceServiceImpl extends ServiceImpl<ZaSysDeviceMapper, ZaSys
         zaSysDevice.setId(SnowflakeIdWorker.getInstance().nextId());
         zaSysDevice.setCreateTime(DateUtils.getNowDate());
         return zaSysDeviceMapper.insertZaSysDevice(zaSysDevice);
+    }
+
+    @Override
+    public ZaSysDevice insertIfAbsent(ZaSysDevice draft) {
+        if (draft == null) {
+            return null;
+        }
+        if (StringUtils.isEmpty(draft.getCode()) || StringUtils.isEmpty(draft.getPfCode())) {
+            insertZaSysDevice(draft);
+            return draft;
+        }
+        String key = draft.getPfCode() + "\0" + draft.getCode();
+        Object lock = insertLocks.computeIfAbsent(key, k -> new Object());
+        synchronized (lock) {
+            ZaSysDevice existing = selectByCode(draft.getCode(), draft.getPfCode());
+            if (existing != null) {
+                return existing;
+            }
+            insertZaSysDevice(draft);
+            return draft;
+        }
     }
 
     /**

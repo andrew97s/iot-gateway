@@ -16,6 +16,7 @@ import com.zhian.gateway.sys.service.TypeMappingService;
 import com.zhian.gateway.sys.utils.MessageUtil;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.core.presence.bo.SyncDevice;
+import com.zhian.gateway.third.common.constants.ControlConstants;
 import com.zhian.gateway.third.common.constants.DeviceType;
 import com.zhian.gateway.core.presence.util.DeviceUtil;
 import com.zhian.gateway.third.jadebird.util.JBV3ApiUtil;
@@ -98,9 +99,9 @@ public class JadebirdCloudV3Handler extends BasePlatformHandler {
         String[] cmds = controlVo.getCommand().split(",");
         for (String cmd : cmds) {
             // 消音
-            if (ControlVo.CMD_MUTE.equals(cmd)) {
+            if (ControlConstants.CMD_MUTE.equals(cmd)) {
                 jbv3ApiUtil.mute(code, 3);
-            } else if (ControlVo.CMD_RESET.equals(cmd)) {
+            } else if (ControlConstants.CMD_RESET.equals(cmd)) {
                 // 复位 - 待实现
                 log.warn("反控操作暂未实现复位操作!");
             }

@@ -13,6 +13,7 @@ import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.core.plugin.PluginHealthResult;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
+import com.zhian.gateway.third.common.constants.ControlConstants;
 import com.zhian.gateway.third.video.roc.common.RocConstants;
 import com.zhian.gateway.third.video.roc.common.RocContext;
 import com.zhian.gateway.third.video.roc.common.RocMsg;
@@ -144,9 +145,9 @@ public class RocHandler extends BasePlatformHandler {
     @Override
     public R doControl(ControlVo controlVo) {
         //流地址自动拼接
-        if (ControlVo.CMD_STREAM.equalsIgnoreCase(controlVo.getCommand())) {
+        if (ControlConstants.CMD_STREAM.equalsIgnoreCase(controlVo.getCommand())) {
             return R.success(TARGET_WS_URL);
-        } else if (ControlVo.CMD_SET.equalsIgnoreCase(controlVo.getCommand())) {
+        } else if (ControlConstants.CMD_SET.equalsIgnoreCase(controlVo.getCommand())) {
             //配置，主要是人脸
             RocFaceEvent faceEvent = JSONObject.parseObject(controlVo.getValue(), RocFaceEvent.class);
             addFace(faceEvent);

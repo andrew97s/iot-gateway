@@ -15,6 +15,7 @@ import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.core.plugin.PluginHealthResult;
 import com.zhian.gateway.sys.utils.MessageUtil;
 import com.zhian.gateway.third.common.BasePlatformHandler;
+import com.zhian.gateway.third.common.constants.ControlConstants;
 import com.zhian.gateway.third.jadebird.util.JbMqUtil;
 import com.zhian.gateway.third.jadebird.util.JbProtocolParser;
 import com.zhian.gateway.third.jadebird.vo.HrpDeivceVo;
@@ -199,9 +200,9 @@ public class JadebirdInnerHandler extends BasePlatformHandler {
         ZaSysDevice device = controlVo.getDevice();
         parammap.put("psn", device.getNet());
         //用传复位/消音
-        if (controlVo.getCommand().equalsIgnoreCase(ControlVo.CMD_RESET)) {
+        if (controlVo.getCommand().equalsIgnoreCase(ControlConstants.CMD_RESET)) {
             parammap.put("type", 3);
-        } else if (controlVo.getCommand().equalsIgnoreCase(ControlVo.CMD_MUTE)) {
+        } else if (controlVo.getCommand().equalsIgnoreCase(ControlConstants.CMD_MUTE)) {
             parammap.put("type", 1);
         } else {
             throw new ServiceException("不支持的指令");
@@ -236,11 +237,11 @@ public class JadebirdInnerHandler extends BasePlatformHandler {
         parammap.put("controllerNo", Integer.parseInt(no));
 
         String uri = null;
-        if (controlVo.getCommand().equalsIgnoreCase(ControlVo.CMD_RESET)) {
+        if (controlVo.getCommand().equalsIgnoreCase(ControlConstants.CMD_RESET)) {
             uri = "/api/controller/remoteReset";
-        } else if (controlVo.getCommand().equalsIgnoreCase(ControlVo.CMD_MUTE)) {
+        } else if (controlVo.getCommand().equalsIgnoreCase(ControlConstants.CMD_MUTE)) {
             uri = "/api/controller/remoteMute";
-        } else if (controlVo.getCommand().equalsIgnoreCase(ControlVo.CMD_POWER)) {
+        } else if (controlVo.getCommand().equalsIgnoreCase(ControlConstants.CMD_POWER)) {
             uri = "/api/device/remoteControl";
             String[] lp = device.getCode().substring(pos + 1).split("-");
             parammap.put("devAddr", String.format("%d%03d%03d", no, Integer.parseInt(lp[0]), Integer.parseInt(lp[1])));
@@ -250,7 +251,7 @@ public class JadebirdInnerHandler extends BasePlatformHandler {
             } else if (controlVo.getValue().equalsIgnoreCase("0")) {
                 parammap.put("stat", 3);
             }
-        } else if (controlVo.getCommand().equalsIgnoreCase(ControlVo.CMD_SHIELD)) {
+        } else if (controlVo.getCommand().equalsIgnoreCase(ControlConstants.CMD_SHIELD)) {
             uri = "/api/device/remoteControl";
             String[] lp = device.getCode().substring(pos + 1).trim().split("-");
             String devAddr = String.format("%d%03d%03d", Integer.parseInt(no), Integer.parseInt(lp[0]), Integer.parseInt(lp[1]));
@@ -291,11 +292,11 @@ public class JadebirdInnerHandler extends BasePlatformHandler {
         parammap.put("psn", device.getNet());
         parammap.put("controllerNo", Integer.parseInt(no));
         String uri = null;
-        if (controlVo.getCommand().equalsIgnoreCase(ControlVo.CMD_RESET)) {
+        if (controlVo.getCommand().equalsIgnoreCase(ControlConstants.CMD_RESET)) {
             uri = "/api/controller/remoteReset";
-        } else if (controlVo.getCommand().equalsIgnoreCase(ControlVo.CMD_MUTE)) {
+        } else if (controlVo.getCommand().equalsIgnoreCase(ControlConstants.CMD_MUTE)) {
             uri = "/api/controller/remoteMute";
-        } else if (controlVo.getCommand().equalsIgnoreCase(ControlVo.CMD_MANUAL)) {
+        } else if (controlVo.getCommand().equalsIgnoreCase(ControlConstants.CMD_MANUAL)) {
             //远程控制气灭控制器气灭区
             String part = controlVo.getCode().substring(controlVo.getCode().indexOf('机') + 1);
             parammap.put("part", Integer.parseInt(part));
@@ -322,12 +323,12 @@ public class JadebirdInnerHandler extends BasePlatformHandler {
         ZaSysDevice device = controlVo.getDevice();
         //HRP部件
         String uri = null;
-        if (controlVo.getCommand().equalsIgnoreCase(ControlVo.CMD_MUTE)) {
+        if (controlVo.getCommand().equalsIgnoreCase(ControlConstants.CMD_MUTE)) {
             parammap.put("net", device.getNet().toUpperCase());
             parammap.put("imei", device.getCode());
             parammap.put("facilitesType", Integer.parseInt(device.getType()));
             uri = "/api/hrp/mute";
-        } else if (controlVo.getCommand().equalsIgnoreCase(ControlVo.CMD_RESET)) {
+        } else if (controlVo.getCommand().equalsIgnoreCase(ControlConstants.CMD_RESET)) {
             //HRP设置备的复位转换成停止指令
             parammap.put("type", 4);
             HrpDeivceVo hrpDevice = new HrpDeivceVo();
@@ -335,7 +336,7 @@ public class JadebirdInnerHandler extends BasePlatformHandler {
             hrpDevice.setImeis(new String[]{device.getCode()});
             parammap.put("devices", new HrpDeivceVo[]{hrpDevice});
             uri = "/api/hrp/linkage";
-        } else if (controlVo.getCommand().equalsIgnoreCase(ControlVo.CMD_POWER)) {
+        } else if (controlVo.getCommand().equalsIgnoreCase(ControlConstants.CMD_POWER)) {
             if (controlVo.getValue().equalsIgnoreCase("1")) {
                 parammap.put("type", 2);
             } else if (controlVo.getValue().equalsIgnoreCase("0")) {

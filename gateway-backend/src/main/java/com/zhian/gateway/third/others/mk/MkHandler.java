@@ -8,14 +8,15 @@ import com.alibaba.fastjson2.JSONObject;
 import com.zhian.gateway.common.constant.Constants;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.utils.spring.SpringUtils;
+import com.zhian.gateway.consts.AlarmBigType;
 import com.zhian.gateway.consts.DictValue;
 import com.zhian.gateway.core.message.bo.AlarmPayload;
 import com.zhian.gateway.core.message.bo.Message;
 import com.zhian.gateway.core.message.bo.MsgProcessContext;
 import com.zhian.gateway.core.message.bo.TelemetryPayload;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
-import com.zhian.gateway.sys.domain.ZaAlarmType;
 import com.zhian.gateway.sys.domain.ZaMonitorType;
+import com.zhian.gateway.sys.service.TypeMappingService;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.core.presence.DevicePresenceService;
 import com.zhian.gateway.sys.domain.ZaPlugin;
@@ -24,6 +25,7 @@ import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
 import com.zhian.gateway.core.presence.bo.SyncDevice;
 import com.zhian.gateway.core.presence.util.DeviceUtil;
+import com.zhian.gateway.third.common.constants.ControlConstants;
 import com.zhian.gateway.third.others.mk.protocol.MkJBProtocol;
 import com.zhian.gateway.third.others.mk.vo.MkV3Msg;
 import com.zhian.gateway.third.others.mk.constants.MkV3Type;
@@ -108,7 +110,7 @@ public class MkHandler extends BasePlatformHandler<Object> {
         if (controlVo == null || StrUtil.isEmpty(controlVo.getCode())) {
             return R.error("操作失败,设备编码为空!");
         }
-        if (!ControlVo.CMD_SET.equals(controlVo.getCommand())) {
+        if (!ControlConstants.CMD_SET.equals(controlVo.getCommand())) {
             return R.error("操作失败,铭控暂不支持该反控操作!");
         }
         int[] thresholds = parseThresholds(controlVo.getValue());
@@ -300,23 +302,39 @@ public class MkHandler extends BasePlatformHandler<Object> {
         return codes;
     }
 
+    /** 铭控告警没有单独的大类字段，按告警码归到预警、故障或事件 */
+    private int mkAlarmCategory(String alarmCode) {
+        if (alarmCode == null) {
+            return AlarmBigType.EVENT.getCategory();
+        }
+        switch (alarmCode) {
+            case ALARM_TYPE_FAULT:
+            case ALARM_LOW_BATTERY:
+            case ALARM_DEVICE_FAULT:
+            case ALARM_SENSOR_FAULT:
+                return AlarmBigType.FAULT.getCategory();
+            case ALARM_HIGH:
+            case ALARM_LOW:
+            case ALARM_WATER_DISCHARGE:
+            case ALARM_COVER_OPEN:
+            case ALARM_TILT:
+            case ALARM_SHOCK:
+                return AlarmBigType.WARNING.getCategory();
+            default:
+                return AlarmBigType.EVENT.getCategory();
+        }
+    }
+
     private void pushAlarmState(ZaSysDevice device, String alarmCode, boolean active, String raw) {
         if (device == null) {
             return;
         }
-        Optional<ZaAlarmType> type = typeMappingService.resolveAlarmType(getCode(), alarmCode);
-        if (!type.isPresent()) {
-            log.error("铭控告警类型{}未注册!", alarmCode);
-            return;
-        }
-
-        // TODO 告警产生 & 恢复对应 两个事件
-        String state = active ? AlarmPayload.STATE_ACTIVE : AlarmPayload.STATE_RECOVERED;
-        String desc = type.get().getName() + (active ? " 产生" : " 恢复");
-        MsgProcessContext.addMsg(
-                MessageBuilder.buildAlarm(device, type.get(), desc, "", state)
+        reportAlarm(
+                device,alarmCode,
+                "","", active ? AlarmPayload.STATE_ACTIVE : AlarmPayload.STATE_RECOVERED
         );
-        log.info("铭控设备({})告警{} {}", device.getCode(), alarmCode, state);
+
+        log.info("铭控设备({})告警{} {}", device.getCode(), alarmCode, active);
     }
 
     private ZaSysDevice syncV3Device(MkV3Msg msg) {

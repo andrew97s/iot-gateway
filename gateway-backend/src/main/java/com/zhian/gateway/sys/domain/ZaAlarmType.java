@@ -29,8 +29,11 @@ public class ZaAlarmType implements Serializable {
     @ApiModelProperty("主键")
     private Long id;
 
-    /** 类型编码（网关内唯一，同步上级平台使用） */
-    @ApiModelProperty("类型编码")
+    /**
+     * 类型编码（网关内唯一，同步上级平台使用）。
+     * 六位 ABCCCC：A 大类 1火警/2预警/3故障/4事件，B 状态 1产生/0恢复，CCCC 为该大类内从 0001 起的编号。
+     */
+    @ApiModelProperty("类型编码，六位 ABCCCC")
     private String code;
 
     /** 类型名称 */

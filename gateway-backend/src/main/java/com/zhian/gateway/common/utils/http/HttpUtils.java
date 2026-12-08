@@ -165,7 +165,7 @@ public class HttpUtils extends HttpUtil
             log.debug("response:{}", result);
             out.close();
         } catch (Exception e) {
-            log.error(e.toString());
+            log.error("http {} error: {}", api, e.toString());
             return "{\"code\":500,\"result\":\"x-www-form-urlencoded请求 " + api + " 时出现异常\"}";
         } finally {
             if (connection != null) {

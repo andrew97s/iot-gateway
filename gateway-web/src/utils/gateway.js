@@ -1,3 +1,5 @@
+import { getBaseApi } from './index'
+
 /**
  * 网关业务页面共用的常量与小工具。
  * 首页 / 设备 / 插件 / 消息日志都从这里取，避免各页面各写一份映射后互相不一致。
@@ -207,4 +209,41 @@ export async function copyText(text) {
   }
   document.body.removeChild(ta)
   return ok
+}
+
+/** 从报文对象里收集 picUrl。多个地址用逗号分隔，统一报文和原始报文都扫。 */
+export function collectPicUrls(...sources) {
+  const found = []
+  const visit = (node, seen) => {
+    if (node == null || typeof node !== 'object') return
+    if (seen.has(node)) return
+    seen.add(node)
+    if (Array.isArray(node)) {
+      node.forEach((item) => visit(item, seen))
+      return
+    }
+    if (typeof node.picUrl === 'string') {
+      node.picUrl.split(',').forEach((part) => {
+        const url = part.trim()
+        if (url) found.push(url)
+      })
+    }
+    Object.values(node).forEach((value) => visit(value, seen))
+  }
+  sources.forEach((source) => visit(source, new Set()))
+  return [...new Set(found)]
+}
+
+/** 转成浏览器能打开的地址。http(s)、data URL 和 /profile 路径可预览，本地 file: 不行。 */
+export function resolvePicSrc(url) {
+  if (!url || typeof url !== 'string') return ''
+  const value = url.trim()
+  if (!value || /^file:/i.test(value)) return ''
+  if (/^(https?:|data:image\/)/i.test(value)) return value
+  if (value.startsWith('/')) return getBaseApi() + value
+  return ''
+}
+
+export function previewPicSrcs(...sources) {
+  return collectPicUrls(...sources).map(resolvePicSrc).filter(Boolean)
 }

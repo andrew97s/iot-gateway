@@ -25,6 +25,7 @@ import com.zhian.gateway.core.message.bo.MessageEnvelopes;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
 import com.zhian.gateway.sys.service.IZaSysUpstreamService;
 import com.zhian.gateway.sys.service.impl.ZaUpstreamService;
+import com.zhian.gateway.third.common.constants.ControlConstants;
 import com.zhian.gateway.third.vo.ControlVo;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -58,7 +59,7 @@ public class DeviceServiceImpl implements IDeviceService {
         ControlVo controlVo = new ControlVo();
         controlVo.setEventId(SnowflakeIdWorker.getInstance().nextStringId());
         controlVo.setDeviceId(videoRequest.getDeviceId());
-        controlVo.setCommand(ControlVo.CMD_STREAM);
+        controlVo.setCommand(ControlConstants.CMD_STREAM);
         controlVo.setValue(videoRequest.getProtocol()+"_"+videoRequest.getVideoType());
 
         return control(controlVo);

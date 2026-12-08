@@ -58,6 +58,14 @@ public interface IZaSysDeviceService extends IService<ZaSysDevice>
     public int insertZaSysDevice(ZaSysDevice zaSysDevice);
 
     /**
+     * 同一插件、同一编码只保留一条。并发上报同时查空时，后到的调用返回已经插入的那条。
+     *
+     * @param draft 待新增设备，code 与 pfCode 必填
+     * @return 已存在或刚插入的设备。返回值与 draft 是同一对象时表示本次新插入
+     */
+    ZaSysDevice insertIfAbsent(ZaSysDevice draft);
+
+    /**
      * 修改接入设备
      *
      * @param zaSysDevice 接入设备

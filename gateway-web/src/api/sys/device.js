@@ -34,11 +34,12 @@ export function getDeviceTelemetry(id) {
   })
 }
 
-// 查询设备最近告警记录
-export function getDeviceAlarms(id) {
+// 分页查询设备告警记录
+export function getDeviceAlarms(id, query) {
   return request({
     url: `/sys/device/${id}/alarms`,
-    method: 'get'
+    method: 'get',
+    params: query
   })
 }
 

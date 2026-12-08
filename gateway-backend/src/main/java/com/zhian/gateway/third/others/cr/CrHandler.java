@@ -8,6 +8,7 @@ import com.zhian.gateway.core.plugin.PluginHealthResult;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.core.presence.bo.SyncDevice;
 import com.zhian.gateway.core.presence.util.DeviceUtil;
+import com.zhian.gateway.third.common.constants.ControlConstants;
 import com.zhian.gateway.third.utils.SerialPortUtil;
 import com.zhian.gateway.third.video.roc_v2.FmConnector;
 import com.zhian.gateway.third.vo.ControlVo;
@@ -60,14 +61,14 @@ public class CrHandler extends BasePlatformHandler<Object> {
     @Override
     public R doControl(ControlVo controlVo) {
         // 读取卡片ID
-        if (ControlVo.CMD_QRY.equals(controlVo.getCommand())) {
+        if (ControlConstants.CMD_QRY.equals(controlVo.getCommand())) {
             SerialPortUtil.powerOnNoDelay();
             String code = connector.readCardCode();
             return StrUtil.isNotBlank(code) ?
                     R.success("OK",code) : R.error("识别为空");
         }
         // 电源相关操作
-        else if (ControlVo.CMD_POWER.equals(controlVo.getCommand())) {
+        else if (ControlConstants.CMD_POWER.equals(controlVo.getCommand())) {
             if ("off".equals(controlVo.getValue())) {
                 SerialPortUtil.powerOff();
                 FmConnector.closeStream();

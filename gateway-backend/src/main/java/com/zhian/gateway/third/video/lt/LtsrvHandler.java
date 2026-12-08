@@ -9,6 +9,7 @@ import com.zhian.gateway.sys.domain.ZaSysError;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
 import com.zhian.gateway.core.presence.bo.SyncDevice;
+import com.zhian.gateway.third.common.constants.ControlConstants;
 import com.zhian.gateway.third.common.constants.DeviceType;
 import com.zhian.gateway.core.presence.util.DeviceUtil;
 import com.zhian.gateway.third.video.VideoHelper;
@@ -185,12 +186,12 @@ public class LtsrvHandler extends BasePlatformHandler {
 
         JSONObject rs = JSONObject.parseObject(netDevice.getRemark());
         //流地址自动拼接
-        if (ControlVo.CMD_STREAM.equalsIgnoreCase(controlVo.getCommand())) {
+        if (ControlConstants.CMD_STREAM.equalsIgnoreCase(controlVo.getCommand())) {
             return R.success("wss://" + rs.getString("ip") + "/wstream/" + camera.getCode());
         }
 
         // 只支持截图和PTZ
-        if (!ControlVo.CMD_SNAP.equals(controlVo.getCommand()) && !ControlVo.CMD_PTZ.equals(controlVo.getCommand())) {
+        if (!ControlConstants.CMD_SNAP.equals(controlVo.getCommand()) && !ControlConstants.CMD_PTZ.equals(controlVo.getCommand())) {
             return R.error("不支持的反控操作");
         }
 
@@ -199,7 +200,7 @@ public class LtsrvHandler extends BasePlatformHandler {
             //先取令牌，不存在或过期就重新登录
             String token = getToken(netDevice);
             //截图
-            if (ControlVo.CMD_SNAP.equals(controlVo.getCommand())) {
+            if (ControlConstants.CMD_SNAP.equals(controlVo.getCommand())) {
                 String json = DigestRequest.post(api + "/snap/" + camera.getCode(), rs.getString("username"), rs.getString("password"), "{}", token);
                 if (StringUtils.isEmpty(json)) {
                     log.debug("视频网关拍照失败: {}", api);
@@ -212,7 +213,7 @@ public class LtsrvHandler extends BasePlatformHandler {
                 }
 
                 return R.success(ret.getString("uri"));
-            } else if (ControlVo.CMD_PTZ.equals(controlVo.getCommand())) {
+            } else if (ControlConstants.CMD_PTZ.equals(controlVo.getCommand())) {
                 //云台控制
                 String json = DigestRequest.post(api + "/SysDeviceManage/ptz", rs.getString("username"), rs.getString("password"), "DevAcct=" + camera.getCode() + "&action=" + controlVo.getValue(), token);
                 log.debug("视频网关 {}/SysDeviceManage/ptz, response: {}", api, json);

@@ -12,6 +12,7 @@ import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
 import com.zhian.gateway.core.presence.bo.SyncDevice;
+import com.zhian.gateway.third.common.constants.ControlConstants;
 import com.zhian.gateway.third.common.constants.DeviceType;
 import com.zhian.gateway.core.presence.util.DeviceUtil;
 import com.zhian.gateway.third.video.VideoHelper;
@@ -254,16 +255,16 @@ public class LiveQingHandler extends BasePlatformHandler {
         JSONObject ns = JSONObject.parseObject(netDevice.getRemark());
         JSONObject cs = JSONObject.parseObject(camera.getRemark());
         //流地址自动拼接
-        if (ControlVo.CMD_STREAM.equalsIgnoreCase(controlVo.getCommand())) {
+        if (ControlConstants.CMD_STREAM.equalsIgnoreCase(controlVo.getCommand())) {
             return R.success("http://" + ns.getString("ip") + ":10800/flv/hls/stream_" + cs.getString("Channel") + ".flv");
-        } else if (ControlVo.CMD_PLAY_BACK.equalsIgnoreCase(controlVo.getCommand())) {
+        } else if (ControlConstants.CMD_PLAY_BACK.equalsIgnoreCase(controlVo.getCommand())) {
             return R.error("暂不支持回放");
         }
 
         //截图和云台控制
         String api = "http://" + ns.getString("ip") + ":" + ns.getString("port");
         try {
-            if (ControlVo.CMD_SNAP.equalsIgnoreCase(controlVo.getCommand())) {
+            if (ControlConstants.CMD_SNAP.equalsIgnoreCase(controlVo.getCommand())) {
                 String token = getToken(netDevice);
                 api += "/api/v1/getchannelsnap?channel=" + cs.getString("Channel") + "&stime=now&format=jpeg&timeout=10";
 
@@ -272,7 +273,7 @@ public class LiveQingHandler extends BasePlatformHandler {
                 headers.set("token", token);
                 byte[] result = restTemplate.exchange(api, HttpMethod.GET, new HttpEntity(headers), byte[].class).getBody();
                 return R.success("data:image/jpeg;base64," + Base64.getEncoder().encodeToString(result));
-            } else if (ControlVo.CMD_PTZ.equalsIgnoreCase(controlVo.getCommand())) {
+            } else if (ControlConstants.CMD_PTZ.equalsIgnoreCase(controlVo.getCommand())) {
                 String token = getToken(netDevice);
                 api += "/api/v1/ptzcontrol?channel=" + cs.getString("Channel") + "&command=" + controlVo.getValue() + "&speed=5&_=" + System.currentTimeMillis();
 

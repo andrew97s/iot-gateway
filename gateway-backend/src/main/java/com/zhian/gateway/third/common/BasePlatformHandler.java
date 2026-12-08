@@ -5,6 +5,7 @@ import cn.hutool.core.date.DateUtil;
 import cn.hutool.core.util.StrUtil;
 import com.alibaba.fastjson2.JSON;
 import com.zhian.gateway.common.constant.Constants;
+import com.zhian.gateway.consts.AlarmBigType;
 import com.zhian.gateway.common.core.cache.Cache;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.utils.uuid.SnowflakeIdWorker;
@@ -367,7 +368,7 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
     }
 
     /**
-     * 上报告警
+     * 上报告警。别名未登记时按事件类默认类型上报。
      *
      * @param device the device
      * @param alias  告警原始代码
@@ -375,26 +376,41 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
      * @param picUrl 告警图片
      */
     public void reportAlarm(ZaSysDevice device, String alias, String desc, String picUrl) {
-        reportAlarm(device, alias, desc, picUrl, AlarmPayload.STATE_ACTIVE);
+        reportAlarm(device, alias, desc, picUrl, AlarmPayload.STATE_ACTIVE, null);
     }
 
     /**
-     * 告警类型未配置时保留厂商编码，避免整条告警被丢掉。  @param device the device
+     * 上报告警。先匹配库中的告警类型，没有命中时按大类落到默认火警、预警、故障或事件。
      *
-     * @param alias  the alias
-     * @param desc   the desc
-     * @param picUrl the pic url
-     * @param state  the state
+     * @param state 产生 {@link AlarmPayload#STATE_ACTIVE} 或恢复 {@link AlarmPayload#STATE_RECOVERED}
      */
     public void reportAlarm(ZaSysDevice device, String alias, String desc, String picUrl, String state) {
-        ZaAlarmType alarm = typeMappingService.resolveAlarmType(getCode(), alias).orElse(null);
-        if (alarm == null) {
-            alarm = new ZaAlarmType();
-            alarm.setCode(alias);
-            alarm.setName(StrUtil.blankToDefault(desc, alias));
+        reportAlarm(device, alias, desc, picUrl, state, null);
+    }
+
+    /**
+     * 上报告警。
+     *
+     * @param category 告警大类 1火警 2预警 3故障 4事件；为空时按描述识别，识别不到按事件
+     */
+    public void reportAlarm(ZaSysDevice device, String alias, String desc, String picUrl, String state, Integer category) {
+        boolean recovered = AlarmPayload.STATE_RECOVERED.equals(state);
+        // 告警大类
+        Integer cat = category;
+        if (cat == null) {
+            cat = AlarmBigType.fromText(StrUtil.blankToDefault(desc, alias)).getCategory();
         }
+        // 告警类型
+        TypeMappingService.AlarmHit hit = typeMappingService.matchAlarm(getCode(), alias, cat, recovered);
+        ZaAlarmType alarm = hit.getType();
         if (StrUtil.isBlank(desc)) {
             desc = alarm.getName();
+        }
+        else if (!hit.isMatched() && StrUtil.isNotBlank(alias) && !desc.contains(alias)) {
+            desc = desc + "（" + alias + "）";
+        }
+        if (recovered || AlarmBigType.isRecovered(alarm.getCode(), alarm.getName())) {
+            state = AlarmPayload.STATE_RECOVERED;
         }
         report(MessageBuilder.buildAlarm(device, alarm, desc, picUrl, state));
     }

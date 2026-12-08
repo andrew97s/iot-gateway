@@ -4,12 +4,13 @@ import cn.hutool.core.util.StrUtil;
 import com.alibaba.fastjson2.JSONObject;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.utils.spring.SpringUtils;
+import com.zhian.gateway.consts.AlarmBigType;
 import com.zhian.gateway.consts.DeviceTypeEnum;
 import com.zhian.gateway.core.message.bo.MsgProcessContext;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
-import com.zhian.gateway.sys.domain.ZaAlarmType;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
 import com.zhian.gateway.sys.domain.ZaPlugin;
+import com.zhian.gateway.core.message.bo.AlarmPayload;
 import com.zhian.gateway.sys.service.TypeMappingService;
 import com.zhian.gateway.sys.utils.MessageUtil;
 import com.zhian.gateway.third.common.BasePlatformHandler;
@@ -20,8 +21,6 @@ import com.zhian.gateway.third.jadebird.vo.BoxV2AlarmInfo;
 import com.zhian.gateway.third.vo.ControlVo;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
-
-import java.util.Optional;
 
 /**
  * 青鸟云盒(特殊项目临时使用)对接
@@ -117,22 +116,12 @@ public class JadebirdBoxV2Handler extends BasePlatformHandler<BoxMsg> {
 
             BoxV2AlarmInfo boxInfo = JSONObject.parseObject(msg, BoxV2AlarmInfo.class);
             for (BoxV2AlarmInfo.AlarmInfo alarmInfo : boxInfo.getAlarmArray()) {
+                // 告警类型&告警名称
+                String classId = alarmInfo.getClassid();
+                String name = alarmInfo.getName();
 
-                Optional<ZaAlarmType> type = mappingService.resolveAlarmType(getCode(), alarmInfo.getClassid());
-
-                if (!type.isPresent()) {
-                    log.error("云盒告警处理失败,告警类型:{}未注册!" , alarmInfo.getClassid());
-                    continue;
-                }
-
-                MsgProcessContext.addMsg(
-                        MessageBuilder.buildAlarm(
-                                sysDevice, type.get() , type.get().getName() , boxInfo.getAlarmPicName()
-                        )
-                );
+                reportAlarm(sysDevice,classId,name,boxInfo.getAlarmPicName(),AlarmPayload.STATE_ACTIVE);
             }
-
-
 
             MessageUtil.setDevice(sysDevice);
         } else {

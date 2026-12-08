@@ -10,6 +10,7 @@ import com.zhian.gateway.core.plugin.PluginHealthResult;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.core.presence.bo.SyncDevice;
 import com.zhian.gateway.core.presence.util.DeviceUtil;
+import com.zhian.gateway.third.common.constants.ControlConstants;
 import com.zhian.gateway.third.utils.SerialPortUtil;
 import com.zhian.gateway.third.video.roc.RocHandler;
 import com.zhian.gateway.third.video.roc.event.RocFaceEvent;
@@ -119,12 +120,12 @@ public class RocV2Handler extends BasePlatformHandler<Object> {
     @Override
     public R doControl(ControlVo controlVo) {
         // 拉流
-        if (ControlVo.CMD_STREAM.equalsIgnoreCase(controlVo.getCommand())) {
+        if (ControlConstants.CMD_STREAM.equalsIgnoreCase(controlVo.getCommand())) {
             SerialPortUtil.powerOn();
             return R.success(FmConnector.fetchStream());
         }
         // 处理人脸相关业务
-        else if (ControlVo.CMD_SET.equalsIgnoreCase(controlVo.getCommand())) {
+        else if (ControlConstants.CMD_SET.equalsIgnoreCase(controlVo.getCommand())) {
             SerialPortUtil.powerOn();
             RocFaceEvent event = JSONObject.parseObject(controlVo.getValue(), RocFaceEvent.class);
             R result = handleFaceEvent(event);
@@ -135,7 +136,7 @@ public class RocV2Handler extends BasePlatformHandler<Object> {
             return result;
         }
         // 电源相关操作
-        else if (ControlVo.CMD_POWER.equals(controlVo.getCommand())) {
+        else if (ControlConstants.CMD_POWER.equals(controlVo.getCommand())) {
             if ("off".equals(controlVo.getValue())) {
                 SerialPortUtil.powerOff();
                 FmConnector.closeStream();

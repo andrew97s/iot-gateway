@@ -78,7 +78,6 @@
           and t.unified_content is not null
           and t.unified_content != ''
         order by t.id desc
-        limit #{limit}
     </select>
 
     <select id="selectRecoverCandidates" resultMap="ZaSysMessageResult">

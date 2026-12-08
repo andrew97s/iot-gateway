@@ -179,7 +179,6 @@
               clearable
               :options="field.options"
               style="width: 100%"
-              :teleported="false"
               v-if="field.type === 'select'"
             />
             <el-switch v-model="cfgForm.config[field.code]" v-else-if="field.type === 'boolean'" />
