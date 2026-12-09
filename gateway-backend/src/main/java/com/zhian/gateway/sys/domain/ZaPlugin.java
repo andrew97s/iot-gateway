@@ -17,10 +17,10 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 接入插件。表名仍是 za_sys_platform。
+ * 接入插件，对应表 za_plugin。
  */
 @ApiModel(value = "ZaPlugin", description = "接入插件")
-@TableName("za_sys_platform")
+@TableName("za_plugin")
 @Data
 public class ZaPlugin extends BaseEntity {
     /**

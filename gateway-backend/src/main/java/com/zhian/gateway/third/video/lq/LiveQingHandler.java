@@ -7,7 +7,6 @@ import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.common.utils.sign.Md5Utils;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaSysError;
 import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
@@ -87,7 +86,7 @@ public class LiveQingHandler extends BasePlatformHandler {
             }
         } catch (Exception e) {
             e.printStackTrace();
-            zaSysErrorService.log(ZaSysError.TYPE_API_ERROR, "视频网关对接失败", e.getMessage(), PLATFORM_NAME);
+            logRuntime("视频网关对接失败", e.getMessage(), PLATFORM_NAME);
         }
         cache.setCacheObject(CACHE_MAP + "last", System.currentTimeMillis(), 1, TimeUnit.HOURS);
 
@@ -104,10 +103,7 @@ public class LiveQingHandler extends BasePlatformHandler {
                 sync(gateway);
             } catch (Exception e) {
                 log.error("同步视频网关{}失败", gateway.getPosition(), e);
-                zaSysErrorService.log(
-                        ZaSysError.TYPE_API_ERROR,
-                        "视频网关对接失败", e.getMessage(), PLATFORM_NAME + ":" + gateway.getPropIp()
-                );
+                logRuntime("视频网关对接失败", e.getMessage(), PLATFORM_NAME + ":" + gateway.getPropIp());
             }
             syncCount++;
         }
@@ -287,7 +283,7 @@ public class LiveQingHandler extends BasePlatformHandler {
             }
         } catch (Exception e) {
             e.printStackTrace();
-            zaSysErrorService.log(ZaSysError.TYPE_API_ERROR, "视频网关反控失败", e.getMessage(), api);
+            logRuntime("视频网关反控失败", e.getMessage(), api);
             return R.error("视频网关调用失败");
         }
     }

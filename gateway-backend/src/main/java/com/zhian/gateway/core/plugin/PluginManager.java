@@ -8,9 +8,10 @@ import com.zhian.gateway.core.plugin.runtime.PluginRuntimeRegistry;
 import com.zhian.gateway.core.plugin.runtime.PluginRuntimeSnapshot;
 import com.zhian.gateway.core.plugin.runtime.PluginState;
 import com.zhian.gateway.core.plugin.runtime.PluginHealthMonitor;
-import com.zhian.gateway.sys.domain.ZaPlatformLog;
+import com.zhian.gateway.core.plugin.vo.PluginLogStats;
 import com.zhian.gateway.sys.domain.ZaPlugin;
-import com.zhian.gateway.sys.service.IZaPlatformLogService;
+import com.zhian.gateway.sys.domain.ZaPluginLog;
+import com.zhian.gateway.sys.service.IZaPluginLogService;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
 import com.zhian.gateway.sys.service.IZaSysMessageService;
 import com.zhian.gateway.sys.service.IZaPluginService;
@@ -33,7 +34,7 @@ public class PluginManager {
     @Autowired
     private IZaPluginService pluginService;
     @Autowired
-    private IZaPlatformLogService platformLogService;
+    private IZaPluginLogService pluginLogService;
     @Autowired
     private IZaSysDeviceService deviceService;
     @Autowired
@@ -71,9 +72,12 @@ public class PluginManager {
     public List<PluginInstanceView> listInstances(String keyword, String state, String protocol) {
         List<ZaPlugin> all = pluginService.selectZaPluginList(new ZaPlugin());
         Map<String, Map<String, Object>> todayMap = indexByPf(messageService.countTodayByPlatform());
+        List<PluginLogStats> logStats = pluginLogService.countTodayError();
+        Map<String, Integer> logStatsMap = logStats.stream()
+                .collect(Collectors.toMap(PluginLogStats::getCode, PluginLogStats::getErrorCount));
         Map<String, Map<String, Object>> deviceMap = indexDeviceStats();
         List<PluginInstanceView> views = all.stream()
-                .map(p -> toView(p, todayMap, deviceMap))
+                .map(p -> toView(p, todayMap, deviceMap,logStatsMap))
                 .collect(Collectors.toList());
         Set<String> instantiatedTypes = all.stream()
                 .map(PluginManager::resolvePluginId)
@@ -94,17 +98,34 @@ public class PluginManager {
 
     public PluginInstanceView getInstance(String instanceId) {
         ZaPlugin plugin = requireInstance(instanceId);
-        return toView(plugin, indexByPf(messageService.countTodayByPlatform()), indexDeviceStats());
+        String code = plugin.getCode();
+        Map<String, Map<String, Object>> todayMap = new HashMap<>();
+        Map<String, Object> today = messageService.countTodayByPlatformCode(code);
+        if (!today.isEmpty()) {
+            todayMap.put(code, today);
+        }
+        Map<String, Map<String, Object>> deviceMap = new HashMap<>();
+        Map<String, Object> device = deviceService.selectOnlineStatsByPlatform(code);
+        if (!device.isEmpty()) {
+            deviceMap.put(code, device);
+        }
+        Map<String, Integer> logStatsMap = new HashMap<>();
+        logStatsMap.put(code, pluginLogService.countTodayErrorByPlugin(plugin.getId()));
+        return toView(plugin, todayMap, deviceMap, logStatsMap);
     }
 
     /**
-     * 从已注册类型创建实例。当前架构 instanceId 必须等于插件编码，一对一。
+     * 从已注册类型创建实例。当前架构实例编码必须等于插件类型，一对一。
+     * 写入字段与 za_plugin 一致：名称、编码、版本、厂商、协议、能力、配置 schema、配置、状态、备注。
      */
-    public PluginInstanceView install(String pluginId, String instanceId, String name, String ip, Integer port) {
-        if (!registeredCodes().contains(pluginId)) {
+    public PluginInstanceView install(String pluginId, ZaPlugin incoming) {
+        if (StringUtils.isEmpty(pluginId) || !registeredCodes().contains(pluginId)) {
             throw new ServiceException("未知插件类型: " + pluginId);
         }
-        String code = StringUtils.isNotEmpty(instanceId) ? instanceId.trim() : pluginId;
+        if (incoming == null) {
+            incoming = new ZaPlugin();
+        }
+        String code = StringUtils.isNotEmpty(incoming.getCode()) ? incoming.getCode().trim() : pluginId;
         if (!pluginId.equals(code)) {
             throw new ServiceException("当前运行时要求实例编码与插件类型一致（" + pluginId + "），暂不支持多实例");
         }
@@ -112,23 +133,59 @@ public class PluginManager {
             throw new ServiceException("插件实例已存在: " + code);
         }
 
-        JSONObject config = new JSONObject();
-        putConfigValue(config, "ip", ip);
-        putConfigValue(config, "port", port);
-
         ZaPlugin plugin = new ZaPlugin();
         plugin.setCode(code);
-        plugin.setName(StringUtils.isNotEmpty(name) ? name : code + " 接入插件");
+        plugin.setName(StringUtils.isNotEmpty(incoming.getName()) ? incoming.getName().trim() : code + " 接入插件");
+        plugin.setVersion(blankToNull(incoming.getVersion()));
+        plugin.setVendor(blankToNull(incoming.getVendor()));
+        plugin.setProtocol(blankToNull(incoming.getProtocol()));
+        plugin.setCapabilities(blankToNull(incoming.getCapabilities()));
+        plugin.setConfigSchema(normalizeJson(incoming.getConfigSchema(), false, "配置参数 schema"));
+        plugin.setConfig(normalizeJson(incoming.getConfig(), true, "配置"));
+        plugin.setRemark(incoming.getRemark());
         plugin.setStatus("0");
-        plugin.setConfig(config.toJSONString());
-        plugin.setRemark("由插件管理创建");
         pluginService.insertZaPlugin(plugin);
 
-        platformLogService.recordByCode(code, ZaPlatformLog.TYPE_OTHER,
+        pluginLogService.recordByCode(code, ZaPluginLog.TYPE_CONFIG,
                 plugin.getName() + " 已安装",
                 "pluginId=" + pluginId);
         runtimeRegistry.markStopped(code, "实例已创建，尚未启用");
+        if ("1".equals(incoming.getStatus())) {
+            return start(code);
+        }
         return getInstance(code);
+    }
+
+    /** 配置必须是 JSON 对象；schema 必须是 JSON 数组。空白配置存 {}。 */
+    private static String normalizeJson(String raw, boolean object, String label) {
+        if (StringUtils.isEmpty(raw)) {
+            return object ? "{}" : null;
+        }
+        String text = raw.trim();
+        Object parsed;
+        try {
+            parsed = JSON.parse(text);
+        } catch (Exception e) {
+            throw new ServiceException(label + "不是合法 JSON");
+        }
+        if (object) {
+            if (!(parsed instanceof JSONObject)) {
+                throw new ServiceException(label + "必须是 JSON 对象");
+            }
+            return ((JSONObject) parsed).toJSONString();
+        }
+        if (!(parsed instanceof List)) {
+            throw new ServiceException(label + "必须是 JSON 数组");
+        }
+        return JSON.toJSONString(parsed);
+    }
+
+    private static String blankToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String text = value.trim();
+        return text.isEmpty() ? null : text;
     }
 
     public PluginInstanceView updateConfig(String instanceId, Map<String, Object> body) {
@@ -163,9 +220,11 @@ public class PluginManager {
 
         boolean wasEnabled = "1".equals(plugin.getStatus());
         pluginService.updateZaPlugin(plugin);
-        platformLogService.recordByPlatformId(plugin.getId(), ZaPlatformLog.TYPE_CONFIG,
-                plugin.getName() + " 配置已更新",
-                JSON.toJSONString(config));
+        pluginLogService.recordByPluginId(
+                plugin.getId(),
+                ZaPluginLog.TYPE_CONFIG,
+                " 配置已更新", JSON.toJSONString(config)
+        );
 
         if (wasEnabled) {
             restartRuntime(plugin);
@@ -212,8 +271,8 @@ public class PluginManager {
             } catch (Exception ignored) {
             }
         }
-        platformLogService.recordByPlatformId(plugin.getId(), ZaPlatformLog.TYPE_OTHER,
-                plugin.getName() + " 已卸载", "instanceId=" + instanceId);
+        pluginLogService.recordByPluginId(
+                plugin.getId(), ZaPluginLog.TYPE_STOP, " 已卸载", "instanceId=" + instanceId);
         pluginService.deleteZaPluginById(plugin.getId());
         runtimeRegistry.remove(instanceId);
     }
@@ -333,7 +392,9 @@ public class PluginManager {
 
     private PluginInstanceView toView(ZaPlugin plugin,
                                       Map<String, Map<String, Object>> todayMap,
-                                      Map<String, Map<String, Object>> deviceMap) {
+                                      Map<String, Map<String, Object>> deviceMap,
+                                      Map<String, Integer> logStatsMap
+    ) {
         String pluginId = resolvePluginId(plugin);
         Map<String, Object> runtime = ThirdApplicationRunner.getPlatformStats(pluginId);
         Map<String, Object> today = todayMap.getOrDefault(plugin.getCode(), Collections.emptyMap());
@@ -372,6 +433,8 @@ public class PluginManager {
         view.setDeviceCount(toLong(device.get("total")));
         view.setTodayMsgCount(toLong(today.get("total")));
         view.setTodayFailCount(toLong(today.get("failedCount")));
+        Integer todayError = logStatsMap.get(plugin.getCode());
+        view.setTodayErrorCount(todayError == null ? 0L : todayError.longValue());
         applyRuntime(view, snapshot, state);
         return view;
     }

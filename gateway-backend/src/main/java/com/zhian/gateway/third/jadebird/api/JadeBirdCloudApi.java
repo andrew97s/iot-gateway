@@ -3,8 +3,7 @@ package com.zhian.gateway.third.jadebird.api;
 import com.alibaba.fastjson2.JSONObject;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaSysError;
-import com.zhian.gateway.sys.service.IZaSysErrorService;
+import com.zhian.gateway.sys.service.IZaPluginLogService;
 import com.zhian.gateway.sys.service.IZaSysMessageService;
 import com.zhian.gateway.sys.utils.MessageUtil;
 import com.zhian.gateway.third.jadebird.JadebirdCloudHandler;
@@ -28,7 +27,7 @@ public class JadeBirdCloudApi
     @Autowired
     protected IZaSysMessageService zaSysMessageService;
     @Autowired
-    protected IZaSysErrorService zaSysErrorService;
+    protected IZaPluginLogService pluginLogService;
 
     @Autowired
     JadebirdCloudHandler jadebirdCloudHandler;
@@ -59,7 +58,8 @@ public class JadeBirdCloudApi
             jadebirdCloudHandler.handle(monitorMsg);
         }catch (Exception e) {
             e.printStackTrace();
-            log = zaSysErrorService.log(ZaSysError.TYPE_MQ, jadebirdCloudHandler.getCode(), "消息处理失败: " + e.getMessage(), msg);
+            pluginLogService.recordError(jadebirdCloudHandler.getCode(), "消息处理失败", e.getMessage() + "\n" + msg);
+            log = 1;
             results = "N";
         }
         ZaSysDevice device = MessageUtil.getDevice();

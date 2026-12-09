@@ -8,7 +8,6 @@ import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.consts.MessageConstants;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaSysError;
 import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.core.plugin.PluginHealthResult;
 import com.zhian.gateway.third.common.BasePlatformHandler;
@@ -241,7 +240,7 @@ public class RocHandler extends BasePlatformHandler {
         } catch (Exception e) {
             e.printStackTrace();
             commSession = null;
-            zaSysErrorService.log(ZaSysError.TYPE_API_ERROR, "连接人脸识别摄像机失败", e.getMessage(), TARGET_WS_URL);
+            logRuntime("连接人脸识别摄像机失败", e.getMessage(), TARGET_WS_URL);
         }
     }
 
@@ -261,7 +260,7 @@ public class RocHandler extends BasePlatformHandler {
                 // 发送消息
                 commSession.getBasicRemote().sendText(message.toJsonStr());
             } catch (Exception e) {
-                zaSysErrorService.log(ZaSysError.TYPE_API_ERROR, "向人脸识别摄像机发送消息失败", e.getMessage(), message.toJsonStr());
+                logRuntime("向人脸识别摄像机发送消息失败", e.getMessage(), message.toJsonStr());
                 e.printStackTrace();
             }
         }

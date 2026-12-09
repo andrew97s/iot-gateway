@@ -1,8 +1,7 @@
 package com.zhian.gateway.third.hk.platform.api;
 
 import com.zhian.gateway.common.utils.spring.SpringUtils;
-import com.zhian.gateway.sys.domain.ZaSysError;
-import com.zhian.gateway.sys.service.IZaSysErrorService;
+import com.zhian.gateway.sys.service.IZaPluginLogService;
 import com.zhian.gateway.third.hk.platform.HikvisionHandler;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,7 +33,7 @@ public class HkPlatformApi {
 
         CompletableFuture.runAsync(() -> handler.handle(bodyStr)).exceptionally(e -> {
             log.error("处理海康事件发生异常:{}", e.getMessage());
-            SpringUtils.getBean(IZaSysErrorService.class).log(ZaSysError.TYPE_MQ, handler.getCode(), "消息处理失败: " + e.getMessage(), bodyStr);
+            SpringUtils.getBean(IZaPluginLogService.class).recordError(handler.getCode(), "消息处理失败", e.getMessage() + "\n" + bodyStr);
             return null;
         });
 

@@ -35,7 +35,7 @@ public class ZaSettingController extends BaseController {
         // key -> {默认值, 配置名称}
         DEFAULTS.put("gateway.name",              new String[]{"物联网关", "网关名称"});
         DEFAULTS.put("gateway.code",              new String[]{"GW-0001", "网关编码（同步上级平台时的网关标识）"});
-        DEFAULTS.put("data_preserved_day_count",  new String[]{"30", "消息/错误数据保留天数"});
+        DEFAULTS.put("data_preserved_day_count",  new String[]{"30", "接入消息、推送记录和插件日志的保留天数"});
         DEFAULTS.put("gateway.offline.threshold", new String[]{"300", "设备离线判定阈值（秒）"});
         DEFAULTS.put("gateway.temp.dir",          new String[]{"", "临时文件目录（留空则使用上传目录/temp）"});
         DEFAULTS.put("gateway.temp.retain.hours", new String[]{"24", "临时文件保留时长（小时）"});

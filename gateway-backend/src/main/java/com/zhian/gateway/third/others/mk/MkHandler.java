@@ -73,6 +73,7 @@ public class MkHandler extends BasePlatformHandler<Object> {
             MkServer.start(this);
         } catch (Exception e) {
             log.error("铭控server启动失败,msg:{}", e.getMessage());
+            logRuntime("铭控服务启动失败", e.getMessage());
             return false;
         }
 

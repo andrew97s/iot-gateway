@@ -24,6 +24,7 @@ import org.springframework.stereotype.Service;
 
 import javax.annotation.PostConstruct;
 import javax.validation.Validator;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -286,6 +287,15 @@ public class ZaSysDeviceServiceImpl extends ServiceImpl<ZaSysDeviceMapper, ZaSys
     @Override
     public List<Map<String, Object>> selectOnlineStats() {
         return zaSysDeviceMapper.selectOnlineStats();
+    }
+
+    @Override
+    public Map<String, Object> selectOnlineStatsByPlatform(String pfCode) {
+        if (StringUtils.isEmpty(pfCode)) {
+            return Collections.emptyMap();
+        }
+        Map<String, Object> row = zaSysDeviceMapper.selectOnlineStatsByPlatform(pfCode);
+        return row == null ? Collections.emptyMap() : row;
     }
 
 

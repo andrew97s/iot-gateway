@@ -3,8 +3,7 @@ package com.zhian.gateway.third.jadebird.api;
 import cn.hutool.extra.servlet.ServletUtil;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaSysError;
-import com.zhian.gateway.sys.service.IZaSysErrorService;
+import com.zhian.gateway.sys.service.IZaPluginLogService;
 import com.zhian.gateway.sys.service.IZaSysMessageService;
 import com.zhian.gateway.sys.utils.MessageUtil;
 import com.zhian.gateway.third.jadebird.JadebirdDetectorHandler;
@@ -28,7 +27,7 @@ import javax.servlet.http.HttpServletRequest;
 public class JadeBirdDetectorApi
 {
     @Autowired
-    protected IZaSysErrorService zaSysErrorService;
+    protected IZaPluginLogService pluginLogService;
     @Autowired
     protected IZaSysMessageService zaSysMessageService;
     @Autowired
@@ -161,7 +160,8 @@ public class JadeBirdDetectorApi
             jadebirdDetectorHandler.handle(boxMsg);
         }catch (Exception e) {
             e.printStackTrace();
-            log = zaSysErrorService.log(ZaSysError.TYPE_DATA, jadebirdDetectorHandler.getCode(), "消息处理失败: " + e.getMessage(), boxMsg.getMsg());
+            pluginLogService.recordError(jadebirdDetectorHandler.getCode(), "消息处理失败", e.getMessage() + "\n" + boxMsg.getMsg());
+            log = 1;
             results = "N";
         }
         ZaSysDevice device = MessageUtil.getDevice();

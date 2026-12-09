@@ -8,6 +8,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 接入消息Mapper接口
@@ -105,32 +106,42 @@ public interface ZaSysMessageMapper extends BaseMapper<ZaSysMessage>
     /**
      * 按平台统计消息数量（total/sentCount/failedCount）
      */
-    List<java.util.Map<String, Object>> countByPlatform();
+    List<Map<String, Object>> countByPlatform();
+
+    /**
+     * 指定平台的历史消息数量
+     */
+    Map<String, Object> countByPlatformCode(@Param("pfCode") String pfCode);
 
     /**
      * 今日按平台统计消息数量
      */
-    List<java.util.Map<String, Object>> countTodayByPlatform();
+    List<Map<String, Object>> countTodayByPlatform();
+
+    /**
+     * 今日指定平台的消息数量
+     */
+    Map<String, Object> countTodayByPlatformCode(@Param("pfCode") String pfCode);
 
     /**
      * 今日消息按类型统计
      */
-    List<java.util.Map<String, Object>> countTodayByType();
+    List<Map<String, Object>> countTodayByType();
 
     /**
      * 指定平台今日消息按类型统计
      */
-    List<java.util.Map<String, Object>> countTodayByTypeAndPlatform(@Param("pfCode") String pfCode);
+    List<Map<String, Object>> countTodayByTypeAndPlatform(@Param("pfCode") String pfCode);
 
     /**
      * 近24小时逐小时消息趋势
      */
-    List<java.util.Map<String, Object>> selectHourlyTrend();
+    List<Map<String, Object>> selectHourlyTrend();
 
     /**
      * 指定平台近24小时逐小时消息趋势
      */
-    List<java.util.Map<String, Object>> selectHourlyTrendByPlatform(@Param("pfCode") String pfCode);
+    List<Map<String, Object>> selectHourlyTrendByPlatform(@Param("pfCode") String pfCode);
 
     /**
      * 今日推送/告警汇总

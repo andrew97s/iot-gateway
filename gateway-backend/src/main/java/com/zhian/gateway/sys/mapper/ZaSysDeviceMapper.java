@@ -90,4 +90,9 @@ public interface ZaSysDeviceMapper extends BaseMapper<ZaSysDevice>
      * 按平台统计设备数量（total/onlineCount）
      */
     List<java.util.Map<String, Object>> selectOnlineStats();
+
+    /**
+     * 指定平台的设备总数和在线数
+     */
+    java.util.Map<String, Object> selectOnlineStatsByPlatform(@Param("pfCode") String pfCode);
 }

@@ -48,6 +48,7 @@ public class MkLoraHandler extends BasePlatformHandler<MkLoraReportMsg> {
             return true;
         } catch (Exception e) {
             log.error("铭控LoRa TCP 服务启动失败", e);
+            logRuntime("铭控LoRa启动失败", e.getMessage());
             server = null;
             return false;
         }

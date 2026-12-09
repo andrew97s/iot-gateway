@@ -17,7 +17,6 @@ import com.zhian.gateway.consts.MessageConstants;
 import com.zhian.gateway.core.message.bo.MsgProcessContext;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaSysError;
 import com.zhian.gateway.sys.domain.ZaPlugin;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
@@ -169,6 +168,7 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
                     ).getData().getPicUrl();
                 } catch (Exception e) {
                     log.error("海康手动抓图失败,msg:{}", e.getMessage());
+                    logRuntime("海康手动抓图失败", e.getMessage());
                 }
             }
             reportAlarm(device, eventType, eventType, imageUrl);
@@ -250,6 +250,7 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
             }
         } catch (Exception e) {
             log.error("同步海康摄像机在线状态失败", e);
+            logRuntime("同步摄像机在线状态失败", e.getMessage());
         }
     }
 
@@ -326,6 +327,7 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
             log.info("海康平台订阅事件请求响应:{}", JSON.toJSONString(result));
         } catch (Exception e) {
             log.error("海康平台订阅事件请求失败,msg:{}", e.getMessage());
+            logRuntime("订阅事件失败", e.getMessage());
         }
     }
 
@@ -338,6 +340,7 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
             );
         } catch (Exception e) {
             log.error("查询海康人脸数据失败，msg:{}", e.getMessage());
+            logRuntime("查询人脸数据失败", e.getMessage());
             return R.error("操作失败,调用海康人脸查询接口失败!");
         }
     }
@@ -361,11 +364,11 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
                 String stream = result.getData().getUrl();
                 return R.success(stream, "hk");
             } else {
-                zaSysErrorService.log(ZaSysError.TYPE_API_ERROR, "海康平台拉流失败", result.getCode(), result.getMsg());
+                logRuntime("海康平台拉流失败", result.getCode(), result.getMsg());
             }
         } catch (Exception e) {
             e.printStackTrace();
-            zaSysErrorService.log(ZaSysError.TYPE_API_ERROR, "海康平台拉流异常", e.getMessage(), null);
+            logRuntime("海康平台拉流异常", e.getMessage(), null);
         }
         return R.error("获取视频流失败");
     }
@@ -396,11 +399,11 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
 
                 return ajaxResult;
             } else {
-                zaSysErrorService.log(ZaSysError.TYPE_API_ERROR, "海康平台拉回放流失败", result.getCode(), result.getMsg());
+                logRuntime("海康平台拉回放流失败", result.getCode(), result.getMsg());
             }
         } catch (Exception e) {
             e.printStackTrace();
-            zaSysErrorService.log(ZaSysError.TYPE_API_ERROR, "海康平台拉回放流异常", e.getMessage(), null);
+            logRuntime("海康平台拉回放流异常", e.getMessage(), null);
         }
         return R.error("获取视频回放流失败");
     }
@@ -443,11 +446,11 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
                 HttpUtil.download(result.getData().getPicUrl(), os, true);
                 return R.success("data:image/jpeg;base64," + Base64.getEncoder().encodeToString(os.toByteArray()));
             } else {
-                zaSysErrorService.log(ZaSysError.TYPE_API_ERROR, "海康平台摄像机 " + device.getName() + " 截图失败", result.getCode(), result.getMsg());
+                logRuntime("海康平台摄像机 " + device.getName() + " 截图失败", result.getCode(), result.getMsg());
             }
         } catch (Exception e) {
             e.printStackTrace();
-            zaSysErrorService.log(ZaSysError.TYPE_API_ERROR, "海康平台摄像机 " + device.getName() + "截图失败异常", e.getMessage(), null);
+            logRuntime("海康平台摄像机 " + device.getName() + "截图失败异常", e.getMessage(), null);
         }
         return R.error();
     }
@@ -492,11 +495,11 @@ public class HikvisionHandler extends BasePlatformHandler<String> {
                 }, Integer.parseInt(ptzDelay), TimeUnit.SECONDS);
                 return R.success();
             } else {
-                zaSysErrorService.log(ZaSysError.TYPE_API_ERROR, "海康平台摄像机 " + device.getName() + " 云台控制失败", result.getCode(), result.getMsg());
+                logRuntime("海康平台摄像机 " + device.getName() + " 云台控制失败", result.getCode(), result.getMsg());
             }
         } catch (Exception e) {
             e.printStackTrace();
-            zaSysErrorService.log(ZaSysError.TYPE_API_ERROR, "海康平台摄像机 " + device.getName() + " 云台控制失败", e.getMessage(), null);
+            logRuntime("海康平台摄像机 " + device.getName() + " 云台控制失败", e.getMessage(), null);
         }
         return R.error();
     }

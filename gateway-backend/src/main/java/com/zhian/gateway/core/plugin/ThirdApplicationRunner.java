@@ -6,11 +6,9 @@ import com.zhian.gateway.core.plugin.runtime.PluginState;
 import com.zhian.gateway.core.plugin.runtime.PluginHealthMonitor;
 import com.zhian.gateway.core.plugin.runtime.PluginRuntimeRegistry;
 import com.zhian.gateway.core.plugin.runtime.PluginRuntimeSnapshot;
-import com.zhian.gateway.sys.domain.ZaSysError;
 import com.zhian.gateway.sys.domain.ZaPlugin;
-import com.zhian.gateway.sys.domain.ZaPlatformLog;
-import com.zhian.gateway.sys.service.IZaPlatformLogService;
-import com.zhian.gateway.sys.service.IZaSysErrorService;
+import com.zhian.gateway.sys.domain.ZaPluginLog;
+import com.zhian.gateway.sys.service.IZaPluginLogService;
 import com.zhian.gateway.sys.service.IZaPluginService;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import lombok.extern.slf4j.Slf4j;
@@ -50,9 +48,7 @@ public class ThirdApplicationRunner implements ApplicationRunner {
     @Autowired
     private IZaPluginService zaPluginService;
     @Autowired
-    private IZaSysErrorService zaSysErrorService;
-    @Autowired
-    private IZaPlatformLogService zaPlatformLogService;
+    private IZaPluginLogService pluginLogService;
     @Autowired
     private PluginRuntimeRegistry runtimeRegistry;
 
@@ -81,11 +77,8 @@ public class ThirdApplicationRunner implements ApplicationRunner {
             } catch (Exception e) {
                 log.error("{} 插件启动异常", platform.getName(), e);
                 runtimeRegistry.markAbnormal(platform.getCode(), "启动异常: " + e.getMessage());
-                zaSysErrorService.logWithPlatform(platform.getCode(), ZaSysError.TYPE_SERVER,
-                        platform.getName() + "启动失败", e.getMessage(), platform.getConfig());
-                zaPlatformLogService.recordByCode(platform.getCode(), ZaPlatformLog.TYPE_START,
-                        platform.getName() + " 启动",
-                        buildStartLogContent(START_REASON_AUTO, false, e.getMessage()));
+                pluginLogService.recordError(platform.getCode(),
+                        platform.getName() + "启动失败", e.getMessage());
             }
         }
     }
@@ -168,7 +161,7 @@ public class ThirdApplicationRunner implements ApplicationRunner {
      * @param startReason {@link #START_REASON_AUTO} 或 {@link #START_REASON_MANUAL}
      */
     public static boolean start(ZaPlugin zaPlugin, String startReason) {
-        IZaPlatformLogService logService = SpringUtils.getBean(IZaPlatformLogService.class);
+        IZaPluginLogService logService = SpringUtils.getBean(IZaPluginLogService.class);
         String reasonLabel = StringUtils.isEmpty(startReason) ? START_REASON_MANUAL : startReason;
         PluginRuntimeRegistry registry = runtimeRegistry();
         ReentrantLock lock = registry.lifecycleLock(zaPlugin.getCode());
@@ -178,11 +171,8 @@ public class ThirdApplicationRunner implements ApplicationRunner {
 
             if (!handlerMap.containsKey(zaPlugin.getCode())) {
                 String failMsg = "未注册对应处理器";
-                SpringUtils.getBean(IZaSysErrorService.class).logWithPlatform(
-                        zaPlugin.getCode(), ZaSysError.TYPE_SERVER,
-                        "不支持平台" + zaPlugin.getName() + "的接入", null, null);
-                logService.recordByCode(zaPlugin.getCode(), ZaPlatformLog.TYPE_START,
-                        zaPlugin.getName() + " 启动",
+                logService.recordError(zaPlugin.getCode(),
+                        zaPlugin.getName() + " 启动失败",
                         buildStartLogContent(reasonLabel, false, failMsg));
                 registry.markAbnormal(zaPlugin.getCode(), failMsg);
                 return false;
@@ -196,9 +186,15 @@ public class ThirdApplicationRunner implements ApplicationRunner {
                 ret = health.isHealthy();
                 failMsg = ret ? null : health.getMessage();
             }
-            logService.recordByCode(zaPlugin.getCode(), ZaPlatformLog.TYPE_START,
-                    zaPlugin.getName() + " 启动",
-                    buildStartLogContent(reasonLabel, ret, failMsg));
+            if (ret) {
+                logService.recordByCode(zaPlugin.getCode(), ZaPluginLog.TYPE_START,
+                        " 启动",
+                        buildStartLogContent(reasonLabel, true, null));
+            } else {
+                logService.recordError(zaPlugin.getCode(),
+                        " 启动失败",
+                        buildStartLogContent(reasonLabel, false, failMsg));
+            }
             if (ret) {
                 lastStartTimeMap.put(zaPlugin.getCode(), new Date());
                 registry.markRunning(zaPlugin.getCode(), "启动成功");
@@ -208,8 +204,8 @@ public class ThirdApplicationRunner implements ApplicationRunner {
             return ret;
         } catch (Exception e) {
             registry.markAbnormal(zaPlugin.getCode(), "启动异常: " + e.getMessage());
-            logService.recordByCode(zaPlugin.getCode(), ZaPlatformLog.TYPE_START,
-                    zaPlugin.getName() + " 启动",
+            logService.recordError(zaPlugin.getCode(),
+                    zaPlugin.getName() + " 启动失败",
                     buildStartLogContent(reasonLabel, false, e.getMessage()));
             return false;
         } finally {
@@ -219,8 +215,8 @@ public class ThirdApplicationRunner implements ApplicationRunner {
 
     private static String buildStartLogContent(String reasonLabel, boolean success, String failDetail) {
         StringBuilder sb = new StringBuilder();
-        sb.append("启动原因：").append(reasonLabel).append("\n");
-        sb.append("启动结果：").append(success ? "成功" : "失败");
+        sb.append("原因：").append(reasonLabel).append(";");
+        sb.append("结果：").append(success ? "成功" : "失败");
         if (!success && StringUtils.isNotEmpty(failDetail)) {
             sb.append("\n失败说明：").append(failDetail);
         }
@@ -229,7 +225,7 @@ public class ThirdApplicationRunner implements ApplicationRunner {
 
     /** 停止 */
     public static boolean stop(ZaPlugin zaPlugin) {
-        IZaPlatformLogService logService = SpringUtils.getBean(IZaPlatformLogService.class);
+        IZaPluginLogService logService = SpringUtils.getBean(IZaPluginLogService.class);
         PluginRuntimeRegistry registry = runtimeRegistry();
         ReentrantLock lock = registry.lifecycleLock(zaPlugin.getCode());
         lock.lock();
@@ -243,18 +239,18 @@ public class ThirdApplicationRunner implements ApplicationRunner {
             if (ret) {
                 lastStopTimeMap.put(zaPlugin.getCode(), new Date());
                 registry.markStopped(zaPlugin.getCode(), "手动停止");
-                logService.recordByCode(zaPlugin.getCode(), ZaPlatformLog.TYPE_STOP,
-                        zaPlugin.getName() + " 已停止", null);
+                logService.recordByCode(zaPlugin.getCode(), ZaPluginLog.TYPE_STOP,
+                        " 已停止", null);
             } else {
                 registry.markAbnormal(zaPlugin.getCode(), "handler.stop 返回 false");
-                logService.recordByCode(zaPlugin.getCode(), ZaPlatformLog.TYPE_ERROR,
-                        zaPlugin.getName() + " 停止失败", "handler.stop 返回 false");
+                logService.recordByCode(zaPlugin.getCode(), ZaPluginLog.TYPE_ERROR,
+                        " 停止失败", "handler.stop 返回 false");
             }
             return ret;
         } catch (Exception e) {
             registry.markAbnormal(zaPlugin.getCode(), "停止异常: " + e.getMessage());
-            logService.recordByCode(zaPlugin.getCode(), ZaPlatformLog.TYPE_ERROR,
-                    zaPlugin.getName() + " 停止异常", e.getMessage());
+            logService.recordByCode(zaPlugin.getCode(), ZaPluginLog.TYPE_ERROR,
+                    " 停止异常", e.getMessage());
             return false;
         } finally {
             lock.unlock();

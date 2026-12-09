@@ -4,8 +4,6 @@ import com.alibaba.fastjson2.JSONObject;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.utils.ServletUtils;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaSysError;
-import com.zhian.gateway.sys.service.IZaSysErrorService;
 import com.zhian.gateway.sys.service.IZaSysMessageService;
 import com.zhian.gateway.sys.utils.MessageUtil;
 import com.zhian.gateway.third.common.vo.BoxDeviceInfo;
@@ -28,8 +26,6 @@ public class JadeBirdBoxApi
 {
     @Autowired
     private IZaSysMessageService zaSysMessageService;
-    @Autowired
-    protected IZaSysErrorService zaSysErrorService;
     @Autowired
     private JadebirdBoxHandler jadebirdBoxHandler;
 

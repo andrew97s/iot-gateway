@@ -103,9 +103,11 @@ public class JadebirdInnerHandler extends BasePlatformHandler {
             RabbitMqUtil.ack(channel, deliveryTag);
         } catch (ServiceException e) {
             log.error("消息无法处理, drop: {}", e.getMessage());
+            logRuntime("消息无法处理", e.getMessage(), truncate(msg));
             RabbitMqUtil.nack(channel, deliveryTag, false);
         } catch (Exception e) {
             log.error("处理消息发生异常: {}", e.getMessage(), e);
+            logRuntime("处理消息发生异常", e.getMessage(), truncate(msg));
             // 首次失败重投，再次失败则丢弃，避免消息死循环
             RabbitMqUtil.nack(channel, deliveryTag, !redelivered);
         } finally {

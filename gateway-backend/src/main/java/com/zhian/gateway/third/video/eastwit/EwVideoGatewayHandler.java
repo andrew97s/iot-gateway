@@ -8,7 +8,6 @@ import com.zhian.gateway.common.utils.file.FileUtils;
 import com.zhian.gateway.consts.MessageConstants;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaSysError;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
 import com.zhian.gateway.third.common.constants.ControlConstants;
@@ -176,7 +175,7 @@ public class EwVideoGatewayHandler extends BasePlatformHandler {
 
             } catch (Exception e) {
                 e.printStackTrace();
-                zaSysErrorService.log(ZaSysError.TYPE_API_ERROR, "视频网关反控失败", e.getMessage(), JSONObject.toJSONString(controlVo));
+                logRuntime("视频网关反控失败", e.getMessage(), JSONObject.toJSONString(controlVo));
                 return R.error("视频网关调用失败");
             }
         }

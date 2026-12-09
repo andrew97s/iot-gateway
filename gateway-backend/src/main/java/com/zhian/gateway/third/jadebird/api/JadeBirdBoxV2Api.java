@@ -7,8 +7,8 @@ import cn.hutool.core.util.IdUtil;
 import com.alibaba.fastjson2.JSON;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaSysError;
-import com.zhian.gateway.sys.service.IZaSysErrorService;
+import com.zhian.gateway.sys.service.IZaPluginLogService;
+import com.zhian.gateway.sys.service.IZaPluginService;
 import com.zhian.gateway.sys.service.IZaSysMessageService;
 import com.zhian.gateway.sys.utils.MessageUtil;
 import com.zhian.gateway.third.jadebird.JadebirdBoxV2Handler;
@@ -43,7 +43,7 @@ public class JadeBirdBoxV2Api {
      * The Error service.
      */
     @Autowired
-    protected IZaSysErrorService errorService;
+    protected IZaPluginLogService pluginLogService;
     /**
      * The Handler.
      */
@@ -101,11 +101,8 @@ public class JadeBirdBoxV2Api {
             handler.handle(boxMsg);
         } catch (Exception e) {
             e.printStackTrace();
-            log = errorService.log(
-                    ZaSysError.TYPE_MQ,
-                    handler.getCode(),
-                    "消息处理失败: " + e.getMessage(), boxMsg.getMsg()
-            );
+            pluginLogService.recordError(handler.getCode(), "消息处理失败", e.getMessage() + "\n" + boxMsg.getMsg());
+            log = 1;
             results = "N";
         }
 

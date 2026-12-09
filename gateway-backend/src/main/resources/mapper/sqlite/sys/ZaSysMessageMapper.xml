@@ -147,6 +147,16 @@
         group by d.pf_code
     </select>
 
+    <select id="countByPlatformCode" resultType="java.util.Map">
+        select #{pfCode} as pfCode,
+               count(*) as total,
+               sum(case when t.send_status = 1 then 1 else 0 end) as sentCount,
+               sum(case when t.send_status in (2, 3) then 1 else 0 end) as failedCount
+        from za_sys_message t
+        inner join za_sys_device d on d.id = t.device_id
+        where d.pf_code = #{pfCode}
+    </select>
+
     <select id="countTodayByPlatform" resultType="java.util.Map">
         select d.pf_code as pfCode,
                count(*) as total,
@@ -156,6 +166,17 @@
         left join za_sys_device d on d.id = t.device_id
         where datetime(t.create_time) &gt;= datetime('now', 'localtime', 'start of day')
         group by d.pf_code
+    </select>
+
+    <select id="countTodayByPlatformCode" resultType="java.util.Map">
+        select #{pfCode} as pfCode,
+               count(*) as total,
+               sum(case when t.send_status = 1 then 1 else 0 end) as sentCount,
+               sum(case when t.send_status in (2, 3) then 1 else 0 end) as failedCount
+        from za_sys_message t
+        inner join za_sys_device d on d.id = t.device_id
+        where datetime(t.create_time) &gt;= datetime('now', 'localtime', 'start of day')
+          and d.pf_code = #{pfCode}
     </select>
 
     <select id="countTodayByType" resultType="java.util.Map">

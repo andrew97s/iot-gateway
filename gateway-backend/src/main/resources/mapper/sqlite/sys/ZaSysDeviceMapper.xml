@@ -149,4 +149,12 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         from za_sys_device
         group by pf_code
     </select>
+
+    <select id="selectOnlineStatsByPlatform" resultType="java.util.Map">
+        select #{pfCode} as pfCode,
+               count(*)                                               as total,
+               sum(case when online = '1' then 1 else 0 end) as onlineCount
+        from za_sys_device
+        where pf_code = #{pfCode}
+    </select>
 </mapper>

@@ -4,9 +4,7 @@ import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.Connection;
 import com.rabbitmq.client.ShutdownListener;
 import com.zhian.gateway.common.utils.spring.SpringUtils;
-import com.zhian.gateway.sys.domain.ZaSysError;
 import com.zhian.gateway.sys.domain.ZaPlugin;
-import com.zhian.gateway.sys.service.IZaSysErrorService;
 import com.zhian.gateway.third.utils.RabbitMqUtil;
 import lombok.extern.slf4j.Slf4j;
 
@@ -53,7 +51,6 @@ public class MqMessageSender implements MessageSender {
     @Override
     public boolean start(ZaPlugin platform) {
         this.platform = platform;
-        IZaSysErrorService errorService = SpringUtils.getBean(IZaSysErrorService.class);
         // 初始化MQ连接
         String ip = platform.getConfigStr("ip");
         Integer port = platform.getConfigInt("port");
@@ -69,7 +66,6 @@ public class MqMessageSender implements MessageSender {
         );
         if (connection == null) {
             log.error("连接RabbitMQ失败");
-            errorService.log(ZaSysError.TYPE_API_ERROR, "连接RabbitMQ异常", RabbitMqUtil.getException().getMessage(), platform.getConfig());
             throw new IllegalArgumentException("网关初始化失败,创建MQ连接为空!");
         }
 
@@ -89,7 +85,6 @@ public class MqMessageSender implements MessageSender {
         channel = RabbitMqUtil.produce(connection, queueExchange, queueName, queueKey, args, shutdownListener);
         if (channel == null) {
             log.error("创建RabbitMQ生产队列失败");
-            errorService.log(ZaSysError.TYPE_API_ERROR, "创建RabbitMQ生产队列失败", RabbitMqUtil.getException().getMessage(), platform.getConfig());
             throw new IllegalArgumentException("网关初始化失败,创建MQ通道为空!");
         }
         return true;
@@ -121,7 +116,6 @@ public class MqMessageSender implements MessageSender {
         try {
             channel.basicPublish(queueExchange, queueKey, null, message.getBytes(StandardCharsets.UTF_8));
         } catch (Exception e) {
-            SpringUtils.getBean(IZaSysErrorService.class).log(ZaSysError.TYPE_MQ, "RabbitMQ发送消息失败", e.getMessage(), message);
             // 抛出异常由调用方记录推送结果并支持重推
             throw new IllegalStateException("RabbitMQ发送消息失败: " + e.getMessage(), e);
         }

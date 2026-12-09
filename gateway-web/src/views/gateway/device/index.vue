@@ -41,7 +41,7 @@
           filterable
           :options="platformSelectOptions"
           placeholder="全部插件"
-          style="width: 130px"
+          style="width: 150px"
           @change="handleQuery"
         />
         <el-select-v2
@@ -150,12 +150,12 @@
           <span class="gw-muted"> · {{ platformName(controlForm.pfCode) }}</span>
         </el-form-item>
         <el-form-item label="指令">
-          <el-select v-model="controlForm.command" style="width: 100%">
+          <el-select v-model="controlForm.command" >
             <el-option v-for="item in CONTROL_COMMANDS" :label="item.label" :value="item.value" :key="item.value" />
           </el-select>
         </el-form-item>
         <el-form-item label="参数">
-          <el-input v-model="controlForm.value" clearable placeholder="" />
+          <el-input type="text" v-model="controlForm.value" clearable placeholder="" />
         </el-form-item>
       </el-form>
       <div class="control-result" v-if="controlResult">
@@ -568,7 +568,8 @@ const CONTROL_COMMANDS = [
 ]
 const controlOpen = ref(false)
 const controlLoading = ref(false)
-const controlResult = ref('')
+const controlResult = ref(null)
+const controlResultText = computed(() => formatControlResult(controlResult.value))
 const controlForm = reactive({ id: undefined, code: '', net: '', pfCode: '', command: 'reset', value: '' })
 const syncOpen = ref(false)
 const syncLoading = ref(false)
@@ -936,8 +937,31 @@ function openControl(row) {
   controlForm.pfCode = row.pfCode
   controlForm.command = 'reset'
   controlForm.value = ''
-  controlResult.value = ''
+  controlResult.value = null
   controlOpen.value = true
+}
+
+function formatControlResult(value) {
+  if (value == null || value === '') return ''
+  let normalized = normalizeJsonValue(value)
+  if (normalized && typeof normalized === 'object' && !Array.isArray(normalized) && 'data' in normalized) {
+    normalized = { ...normalized, data: normalizeJsonValue(normalized.data) }
+  }
+  try {
+    return JSON.stringify(normalized, null, 2)
+  } catch {
+    return String(value)
+  }
+}
+function normalizeJsonValue(value) {
+  if (typeof value !== 'string') return value
+  const text = value.trim()
+  if (!text || (text[0] !== '{' && text[0] !== '[')) return value
+  try {
+    return JSON.parse(text)
+  } catch {
+    return value
+  }
 }
 
 async function submitControl() {
@@ -951,9 +975,11 @@ async function submitControl() {
       value: controlForm.value
     })
     controlResult.value = res
-    proxy.$modal.msgSuccess(res.msg || '指令已下发')
+    if (res && res.code === 200) proxy.$modal.msgSuccess(res.msg || '指令已下发')
+    else proxy.$modal.msgError((res && res.msg) || '下发失败')
   } catch (e) {
-    controlResult.value = typeof e === 'string' ? e : e?.message || '下发失败'
+    const body = e && e.response && e.response.data
+    controlResult.value = body && typeof body === 'object' ? body : { msg: typeof e === 'string' ? e : e?.message || '下发失败' }
   } finally {
     controlLoading.value = false
   }

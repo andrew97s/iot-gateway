@@ -1,8 +1,7 @@
 package com.zhian.gateway.third.jadebird.api;
 
 import com.alibaba.fastjson2.JSONObject;
-import com.zhian.gateway.sys.service.IZaSysErrorService;
-import com.zhian.gateway.sys.service.IZaSysMessageService;
+import com.zhian.gateway.sys.service.IZaPluginLogService;
 import com.zhian.gateway.third.jadebird.JadebirdCloudV3Handler;
 import com.zhian.gateway.third.jadebird.vo.JadeBirdMsgV3;
 import io.swagger.annotations.Api;
@@ -25,6 +24,8 @@ import java.util.Objects;
 public class JadeBirdCloudV3Api {
     @Autowired
     protected JadebirdCloudV3Handler jadebirdCloudHandler;
+    @Autowired
+    protected IZaPluginLogService pluginLogService;
 
     /**
      * 警情报送
@@ -52,6 +53,7 @@ public class JadeBirdCloudV3Api {
         } catch (Exception e) {
             e.printStackTrace();
             log.error("JBV3 消息处置失败:{}" , e.getMessage());
+            pluginLogService.recordError(jadebirdCloudHandler.getCode(), "消息处理失败", e.getMessage() + "\n" + msg);
             results = "N";
         }
         return results;

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.zhian.gateway.sys.mapper.ZaPluginLogMapper">
+
+    <select id="countTodayError" resultType="com.zhian.gateway.core.plugin.vo.PluginLogStats">
+        SELECT p.code AS code, COUNT(1) AS errorCount
+        FROM za_plugin_log pl
+                 LEFT JOIN za_plugin p ON p.id = pl.plugin_id
+        WHERE pl.type = '4'
+          AND pl.create_time &gt;= CURDATE()
+          AND pl.create_time &lt; CURDATE() + INTERVAL 1 DAY
+        GROUP BY p.code
+    </select>
+
+    <select id="countTodayErrorByPlugin" resultType="int">
+        SELECT COUNT(1)
+        FROM za_plugin_log
+        WHERE plugin_id = #{pluginId}
+          AND type = '4'
+          AND create_time &gt;= CURDATE()
+          AND create_time &lt; CURDATE() + INTERVAL 1 DAY
+    </select>
+</mapper>

@@ -61,7 +61,7 @@ public class EzvizHandler extends BasePlatformHandler<WebhookReq> {
                     "萤石云初始化失败,配置项:{appSecret} 不能为空!"
             );
         } catch (Exception e) {
-            e.printStackTrace();
+            logRuntime("萤石云启动失败", e.getMessage());
             return false;
         }
 

@@ -12,12 +12,9 @@ import com.zhian.gateway.common.utils.uuid.SnowflakeIdWorker;
 import com.zhian.gateway.core.message.sync.MessageDeliveryService;
 import com.zhian.gateway.core.message.bo.*;
 import com.zhian.gateway.core.message.builder.MessageBuilder;
-import com.zhian.gateway.sys.domain.ZaAlarmType;
-import com.zhian.gateway.sys.domain.ZaMonitorType;
-import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaPlugin;
+import com.zhian.gateway.sys.domain.*;
+import com.zhian.gateway.sys.service.IZaPluginLogService;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
-import com.zhian.gateway.sys.service.IZaSysErrorService;
 import com.zhian.gateway.core.presence.DevicePresenceService;
 import com.zhian.gateway.sys.service.TypeMappingService;
 import com.zhian.gateway.sys.utils.MessageUtil;
@@ -52,7 +49,7 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
     @Autowired
     protected IZaSysDeviceService deviceService;
     @Autowired
-    protected IZaSysErrorService zaSysErrorService;
+    protected IZaPluginLogService pluginLogService;
     @Autowired
     protected TypeMappingService typeMappingService;
     @Autowired
@@ -73,6 +70,40 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
     @Override
     public boolean isAlive() {
         return running && platform != null;
+    }
+
+    /**
+     * 写入本插件的运行异常日志。
+     */
+    protected void logRuntime(String title, String... parts) {
+        if (pluginLogService == null) {
+            return;
+        }
+        String code = getCode();
+        StringBuilder detail = new StringBuilder();
+        if (parts != null) {
+            for (String part : parts) {
+                if (StrUtil.isBlank(part)) {
+                    continue;
+                }
+                if (detail.length() > 0) {
+                    detail.append('\n');
+                }
+                detail.append(part);
+            }
+        }
+        pluginLogService.recordByCode(
+                code, ZaPluginLog.TYPE_ERROR, title,
+                detail.length() == 0 ? null : detail.toString()
+        );
+    }
+
+    private static String brief(Object raw) {
+        if (raw == null) {
+            return null;
+        }
+        String text = String.valueOf(raw);
+        return text.length() <= 2000 ? text : text.substring(0, 2000);
     }
 
     public PluginHealthResult checkHealth() {
@@ -192,6 +223,7 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
             }
         } catch (Exception e) {
             log.error("反控失败: device={}, cmd={}", controlVo.getCode(), controlVo.getCommand(), e);
+            logRuntime("反控执行异常", controlVo.getCommand(), e.getMessage());
             result = R.error(StrUtil.isBlank(e.getMessage()) ? "反控执行异常" : e.getMessage());
         } finally {
             try {
@@ -266,6 +298,7 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
             MsgProcessContext.getProcessInfo();
         } catch (Exception e) {
             log.error("处理{}消息发生异常", getCode(), e);
+            logRuntime("消息处理失败", e.getMessage(), brief(msgObject));
             MsgProcessContext.failed(e.getMessage());
         } finally {
             // 清除设备信息
@@ -316,6 +349,7 @@ public abstract class BasePlatformHandler<T> implements ThirdHandler {
             }
         } catch (Exception e) {
             log.error("手动同步设备失败", e);
+            logRuntime("同步设备失败", e.getMessage(), brief(rawDevice));
             MsgProcessContext.failed(e.getMessage());
         }
         finally {

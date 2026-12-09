@@ -15,9 +15,8 @@ import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.utils.DateUtils;
 import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaSysError;
+import com.zhian.gateway.sys.service.IZaPluginLogService;
 import com.zhian.gateway.sys.service.IZaSysDeviceService;
-import com.zhian.gateway.sys.service.IZaSysErrorService;
 import com.zhian.gateway.third.dahua.DhIccHandler;
 import com.zhian.gateway.third.dahua.common.IccDeviceType;
 import com.zhian.gateway.third.dahua.vo.*;
@@ -55,7 +54,7 @@ public class DahuaIccService {
     @Autowired
     private Cache redisCache;
     @Autowired
-    protected IZaSysErrorService zaSysErrorService;
+    protected IZaPluginLogService pluginLogService;
     @Autowired
     protected IZaSysDeviceService zaSysDeviceService;
 
@@ -116,7 +115,7 @@ public class DahuaIccService {
             e.printStackTrace();
         }finally {
             if(token == null) {
-                zaSysErrorService.log(ZaSysError.TYPE_API_ERROR, "获取大华令牌失败", null, JSONObject.toJSONString(oauthConfig));
+                pluginLogService.recordError(DhIccHandler.PLATFORM_NAME, "获取大华令牌失败", JSONObject.toJSONString(oauthConfig));
             }
         }
         return token;
@@ -157,7 +156,7 @@ public class DahuaIccService {
             return response != null && response.isSuccess();
         }catch (Exception e){
             e.printStackTrace();
-            zaSysErrorService.log(ZaSysError.TYPE_API_ERROR, "订阅大华ICC平台失败", e.getMessage(), JSONObject.toJSONString(data));
+            pluginLogService.recordError(DhIccHandler.PLATFORM_NAME, "订阅大华ICC平台失败", e.getMessage() + "\n" + JSONObject.toJSONString(data));
             return false;
         }
     }
@@ -175,7 +174,7 @@ public class DahuaIccService {
             return response != null && response.isSuccess();
         }catch (Exception e){
             e.printStackTrace();
-            zaSysErrorService.log(ZaSysError.TYPE_API_ERROR, "取消订阅大华ICC平台失败", e.getMessage(), magic);
+            pluginLogService.recordError(DhIccHandler.PLATFORM_NAME, "取消订阅大华ICC平台失败", e.getMessage() + "\n" + magic);
             return false;
         }
     }
@@ -562,7 +561,7 @@ public class DahuaIccService {
             return urls.length() == 0 ? R.error("拉流失败") : R.success(urls.substring(1), "dh");
         }catch (Exception e){
             e.printStackTrace();
-            zaSysErrorService.log(ZaSysError.TYPE_API_ERROR, "拉取视频流失败", e.getMessage(), JSONObject.toJSONString(param));
+            pluginLogService.recordError(DhIccHandler.PLATFORM_NAME, "拉取视频流失败", e.getMessage() + "\n" + JSONObject.toJSONString(param));
             return R.error("拉取视频流失败");
         }
     }

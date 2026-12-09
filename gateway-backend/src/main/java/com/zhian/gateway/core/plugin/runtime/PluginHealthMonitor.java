@@ -1,10 +1,8 @@
 package com.zhian.gateway.core.plugin.runtime;
 
-import com.zhian.gateway.sys.domain.ZaPlatformLog;
-import com.zhian.gateway.sys.domain.ZaSysError;
 import com.zhian.gateway.sys.domain.ZaPlugin;
-import com.zhian.gateway.sys.service.IZaPlatformLogService;
-import com.zhian.gateway.sys.service.IZaSysErrorService;
+import com.zhian.gateway.sys.domain.ZaPluginLog;
+import com.zhian.gateway.sys.service.IZaPluginLogService;
 import com.zhian.gateway.sys.service.IZaPluginService;
 import com.zhian.gateway.system.service.ISysConfigService;
 import com.zhian.gateway.core.plugin.PluginHealthResult;
@@ -52,9 +50,7 @@ public class PluginHealthMonitor {
     @Autowired
     private IZaPluginService platformService;
     @Autowired
-    private IZaPlatformLogService platformLogService;
-    @Autowired
-    private IZaSysErrorService errorService;
+    private IZaPluginLogService pluginLogService;
     @Autowired
     private ISysConfigService configService;
     @Autowired
@@ -107,8 +103,8 @@ public class PluginHealthMonitor {
         );
 
         if (before != null && before.getState() != after.getState()) {
-            platformLogService.recordByCode(code,
-                    after.getState() == PluginState.RUNNING ? ZaPlatformLog.TYPE_START : ZaPlatformLog.TYPE_ERROR,
+            pluginLogService.recordByCode(code,
+                    after.getState() == PluginState.RUNNING ? ZaPluginLog.TYPE_START : ZaPluginLog.TYPE_ERROR,
                     platform.getName() + " 状态变更为 " + after.getState().getCode(),
                     health.getMessage());
         }
@@ -127,13 +123,9 @@ public class PluginHealthMonitor {
 
         boolean restarted = ThirdApplicationRunner.restartForHealth(platform);
         String message = restarted ? "自动重启已执行，等待健康确认" : "自动重启失败";
-        platformLogService.recordByCode(code,
-                restarted ? ZaPlatformLog.TYPE_START : ZaPlatformLog.TYPE_ERROR,
+        pluginLogService.recordByCode(code,
+                restarted ? ZaPluginLog.TYPE_START : ZaPluginLog.TYPE_ERROR,
                 platform.getName() + " 自动重启", message);
-        if (!restarted) {
-            errorService.logWithPlatform(code, ZaSysError.TYPE_API_TIMEOUT,
-                    platform.getName() + "自动重启失败", health.getMessage(), null);
-        }
     }
 
     public PluginHealthResult probeNow(String code) {

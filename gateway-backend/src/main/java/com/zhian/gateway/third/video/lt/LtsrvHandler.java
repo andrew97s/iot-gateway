@@ -5,7 +5,6 @@ import com.alibaba.fastjson2.JSONObject;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.utils.StringUtils;
 import com.zhian.gateway.sys.domain.ZaSysDevice;
-import com.zhian.gateway.sys.domain.ZaSysError;
 import com.zhian.gateway.third.common.BasePlatformHandler;
 import com.zhian.gateway.core.presence.bo.DeviceSyncInfo;
 import com.zhian.gateway.core.presence.bo.SyncDevice;
@@ -64,7 +63,7 @@ public class LtsrvHandler extends BasePlatformHandler {
             }
         } catch (Exception e) {
             log.error("同步利通视频网关失败", e);
-            zaSysErrorService.log(ZaSysError.TYPE_API_ERROR, "视频网关对接失败", e.getMessage(), PLATFORM_NAME);
+            logRuntime("视频网关对接失败", e.getMessage(), PLATFORM_NAME);
         }
         cache.setCacheObject(CACHE_MAP + "last", System.currentTimeMillis(), 1, TimeUnit.HOURS);
 
@@ -221,7 +220,7 @@ public class LtsrvHandler extends BasePlatformHandler {
             return R.success();
         } catch (Exception e) {
             e.printStackTrace();
-            zaSysErrorService.log(ZaSysError.TYPE_API_ERROR, "视频网关反控失败", e.getMessage(), api);
+            logRuntime("视频网关反控失败", e.getMessage(), api);
             return R.error("视频网关调用失败");
         }
     }

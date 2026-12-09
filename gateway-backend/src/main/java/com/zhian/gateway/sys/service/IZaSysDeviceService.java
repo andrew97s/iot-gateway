@@ -132,4 +132,9 @@ public interface IZaSysDeviceService extends IService<ZaSysDevice>
      * @return list of {pfCode, total, onlineCount}
      */
     List<Map<String, Object>> selectOnlineStats();
+
+    /**
+     * 指定平台的设备总数和在线数
+     */
+    Map<String, Object> selectOnlineStatsByPlatform(String pfCode);
 }

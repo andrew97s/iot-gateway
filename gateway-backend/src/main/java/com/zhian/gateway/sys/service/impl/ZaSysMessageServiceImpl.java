@@ -404,8 +404,26 @@ public class ZaSysMessageServiceImpl extends ServiceImpl<ZaSysMessageMapper, ZaS
     }
 
     @Override
+    public Map<String, Object> countByPlatformCode(String pfCode) {
+        if (StringUtils.isEmpty(pfCode)) {
+            return Collections.emptyMap();
+        }
+        Map<String, Object> row = zaSysMessageMapper.countByPlatformCode(pfCode);
+        return row == null ? Collections.emptyMap() : row;
+    }
+
+    @Override
     public List<Map<String, Object>> countTodayByPlatform() {
         return zaSysMessageMapper.countTodayByPlatform();
+    }
+
+    @Override
+    public Map<String, Object> countTodayByPlatformCode(String pfCode) {
+        if (StringUtils.isEmpty(pfCode)) {
+            return Collections.emptyMap();
+        }
+        Map<String, Object> row = zaSysMessageMapper.countTodayByPlatformCode(pfCode);
+        return row == null ? Collections.emptyMap() : row;
     }
 
     @Override

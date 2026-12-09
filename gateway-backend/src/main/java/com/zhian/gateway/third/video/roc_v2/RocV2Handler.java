@@ -169,6 +169,7 @@ public class RocV2Handler extends BasePlatformHandler<Object> {
                     else {
                         msg = e.getMessage();
                         log.error("执行失败,{}", e.getMessage());
+                        logRuntime("人脸识别失败", e.getMessage());
                     }
                 }
 
@@ -196,6 +197,7 @@ public class RocV2Handler extends BasePlatformHandler<Object> {
                         msg = e.getMessage();
                     } else {
                         log.error("执行异常,{}", e.getMessage());
+                        logRuntime("删除人脸失败", e.getMessage());
                         e.printStackTrace();
                     }
                 }
@@ -221,6 +223,7 @@ public class RocV2Handler extends BasePlatformHandler<Object> {
                             msg = e.getMessage();
                         } else {
                             log.error("执行发生异常,{}", e.getMessage());
+                            logRuntime("录入人脸失败", e.getMessage());
                             e.printStackTrace();
                         }
                     }

@@ -10,6 +10,7 @@ import com.zhian.gateway.sys.domain.vo.ZaSysMessageVo;
 import com.zhian.gateway.core.message.bo.ProcessInfo;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 接入消息Service接口
@@ -126,50 +127,60 @@ public interface IZaSysMessageService  extends IService<ZaSysMessage>
      *
      * @return success、error、messageId、deviceCode、summary
      */
-    java.util.Map<String, Object> retryMessageDetail(Long id, java.util.List<String> upstreamCodes);
+    Map<String, Object> retryMessageDetail(Long id, java.util.List<String> upstreamCodes);
 
     /**
      * 按平台统计消息数量
      *
      * @return list of {pfCode, total, sentCount, failedCount}
      */
-    java.util.List<java.util.Map<String, Object>> countByPlatform();
+    List<java.util.Map<String, Object>> countByPlatform();
+
+    /**
+     * 指定平台的历史消息数量
+     */
+    Map<String, Object> countByPlatformCode(String pfCode);
 
     /**
      * 今日按平台统计消息数量
      */
-    java.util.List<java.util.Map<String, Object>> countTodayByPlatform();
+    List<java.util.Map<String, Object>> countTodayByPlatform();
+
+    /**
+     * 今日指定平台的消息数量
+     */
+    Map<String, Object> countTodayByPlatformCode(String pfCode);
 
     /**
      * 今日消息按类型统计
      *
      * @return list of {type, total}
      */
-    java.util.List<java.util.Map<String, Object>> countTodayByType();
+    List<java.util.Map<String, Object>> countTodayByType();
 
     /**
      * 指定平台今日消息按类型统计
      */
-    java.util.List<java.util.Map<String, Object>> countTodayByTypeAndPlatform(String pfCode);
+    List<java.util.Map<String, Object>> countTodayByTypeAndPlatform(String pfCode);
 
     /**
      * 近24小时逐小时消息趋势
      *
      * @return list of {timePoint, total, alarmCount, sentCount, failedCount}
      */
-    java.util.List<java.util.Map<String, Object>> selectHourlyTrend();
+    List<java.util.Map<String, Object>> selectHourlyTrend();
 
     /**
      * 指定平台近24小时逐小时消息趋势
      */
-    java.util.List<java.util.Map<String, Object>> selectHourlyTrendByPlatform(String pfCode);
+    List<java.util.Map<String, Object>> selectHourlyTrendByPlatform(String pfCode);
 
     /**
      * 今日推送/告警汇总
      *
      * @return {total, sentCount, failedCount, alarmCount}
      */
-    java.util.Map<String, Object> selectTodaySendStats();
+    Map<String, Object> selectTodaySendStats();
 
     /**
      * 最新告警消息

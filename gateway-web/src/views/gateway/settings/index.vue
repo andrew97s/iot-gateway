@@ -28,8 +28,8 @@
                   <div class="set-list">
                     <div class="set-row">
                       <div class="set-text">
-                        <div class="set-name">数据保留天数</div>
-                        <div class="set-hint">消息和错误日志超期后，每日凌晨自动清理</div>
+                        <div class="set-name">消息保留天数</div>
+                        <div class="set-hint">每天凌晨 1 点清理超期消息数据。删除前先打包备份，备份失败则本次不删除</div>
                       </div>
                       <el-input-number v-model="coreNumbers.preservedDays" controls-position="right" :max="3650" :min="1" />
                     </div>
@@ -1340,6 +1340,15 @@ onUnmounted(() => {
   color: #94a3b8;
   font-size: 12px;
   line-height: 1.45;
+}
+.storage-note {
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.6;
 }
 .set-row :deep(.el-input) {
   flex: 0 0 230px;

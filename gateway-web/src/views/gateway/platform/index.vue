@@ -80,18 +80,32 @@
           </div>
           <div class="pc-stats">
             <div>
-              <div class="v">{{ fmt(row.deviceCount) }}</div>
+              <el-tooltip content="总共接入的设备数量" placement="top">
+                <div class="v">{{ fmt(row.deviceCount) }}</div>
+              </el-tooltip>
               <div class="k">接入设备</div>
             </div>
             <div>
-              <div class="v">{{ fmt(row.todayMsgCount) }}</div>
+              <el-tooltip content="今日接入的消息数量" placement="top">
+                <div class="v">{{ fmt(row.todayMsgCount) }}</div>
+              </el-tooltip>
               <div class="k">今日消息</div>
             </div>
             <div>
-              <div class="v" :style="{ color: failColor(row) }">
-                {{ (row.state === 'stopped' || row.state === 'installed') && !row.todayMsgCount ? '—' : fmt(row.todayFailCount || row.errCount) }}
-              </div>
-              <div class="k">同步失败</div>
+              <el-tooltip content="今日同步失败的消息数量" placement="top">
+                <div class="v" :style="{ color: failColor(row) }">
+                  {{ (row.state === 'stopped' || row.state === 'installed') && !row.todayMsgCount ? '—' : fmt(row.todayFailCount || row.errCount) }}
+                </div>
+              </el-tooltip>
+              <div class="k">今日失败</div>
+            </div>
+            <div>
+              <el-tooltip content="今日出现的异常数量" placement="top">
+                <div class="v" :style="{ color: errorColor(row) }">
+                  {{ (row.state === 'stopped' || row.state === 'installed') && !row.todayMsgCount ? '—' : fmt(row.todayErrorCount) }}
+                </div>
+              </el-tooltip>
+              <div class="k">今日异常</div>
             </div>
           </div>
           <div class="pc-foot">
@@ -99,7 +113,7 @@
               <el-button size="small" type="primary" v-hasPermi="['sys:platform:add']" @click="openInstallFor(row)">创建实例</el-button>
             </template>
             <template v-else>
-              <el-button size="small" @click="openDrawer(row)">统计</el-button>
+              <el-button size="small" @click="openDrawer(row)">统计/日志</el-button>
               <el-button size="small" v-hasPermi="['sys:platform:edit']" @click="openConfig(row)">配置</el-button>
             </template>
             <template v-if="row.state === 'running'">
@@ -123,8 +137,9 @@
     </div>
 
     <!-- 创建实例：从类型目录选择 -->
-    <el-dialog v-model="installOpen" append-to-body destroy-on-close title="创建插件实例" width="560px">
-      <el-form label-width="100px" :model="installForm" :rules="installRules" ref="installRef">
+    <el-dialog custom-class="plugin-config-dialog" v-model="installOpen" append-to-body destroy-on-close title="创建插件实例" width="880px">
+      <div class="install-scroll" @scroll.passive="onInstallScroll">
+      <el-form class="install-grid" label-position="top" :model="installForm" :rules="installRules" ref="installRef">
         <el-form-item label="插件类型" prop="pluginId">
           <el-select-v2
             v-model="installForm.pluginId"
@@ -141,20 +156,115 @@
             </template>
           </el-select-v2>
         </el-form-item>
-        <el-form-item label="实例编码">
-          <el-input v-model="installForm.instanceId" disabled placeholder="与插件类型一致" />
-          <div class="gw-field-hint">当前运行时实例编码与插件类型 1:1（Handler 键）</div>
+        <el-form-item label="编码" prop="code">
+          <el-input v-model="installForm.code" disabled placeholder="与插件类型一致" />
         </el-form-item>
-        <el-form-item label="显示名称" prop="name">
-          <el-input v-model="installForm.name" />
+        <el-form-item label="名称" prop="name">
+          <el-input v-model="installForm.name" maxlength="50" />
         </el-form-item>
-        <el-form-item label="地址">
-          <el-input v-model="installForm.ip" placeholder="可选，配置时可再改" />
+        <el-form-item label="协议版本">
+          <el-input v-model="installForm.version" maxlength="200" placeholder="version" />
         </el-form-item>
-        <el-form-item label="端口">
-          <el-input-number v-model="installForm.port" controls-position="right" :max="65535" :min="1" style="width: 100%" />
+        <el-form-item label="对接厂商">
+          <el-input v-model="installForm.vendor" maxlength="200" placeholder="vendor" />
+        </el-form-item>
+        <el-form-item label="对接协议">
+          <el-select v-model="installForm.protocol" clearable filterable placeholder="选择对接协议" style="width: 100%" :teleported="false">
+            <el-option v-for="item in installProtocolOptions" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="插件能力">
+          <el-select
+            v-model="installForm.capabilityList"
+            collapse-tags
+            collapse-tags-tooltip
+            multiple
+            placeholder="选择插件能力"
+            style="width: 100%"
+            :teleported="false"
+          >
+            <el-option v-for="item in CAPABILITY_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select>
+          <div class="gw-field-hint" v-if="capabilityText">保存为 {{ capabilityText }}</div>
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-switch v-model="installForm.status" active-text="创建后启动" active-value="1" inactive-text="停用" inactive-value="0" />
+        </el-form-item>
+        <el-form-item class="full" label="配置参数 schema">
+          <div class="schema-builder">
+            <div class="schema-list">
+            <div v-for="(row, index) in installForm.schemaRows" class="schema-item" :key="index">
+              <div class="schema-item-head">
+                <b>参数 {{ index + 1 }}</b>
+                <el-button link type="danger" @click="removeSchemaRow(index)">删除</el-button>
+              </div>
+              <div class="schema-fields">
+                <div class="schema-field">
+                  <span>参数类型</span>
+                  <el-select v-model="row.type" :teleported="false" @change="onSchemaTypeChange(row)">
+                    <el-option v-for="item in SCHEMA_TYPE_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
+                  </el-select>
+                </div>
+                <div class="schema-field">
+                  <span>参数编码</span>
+                  <el-input v-model="row.code" placeholder="如 ip" />
+                </div>
+                <div class="schema-field">
+                  <span>参数名称</span>
+                  <el-input v-model="row.name" placeholder="如 平台地址" />
+                </div>
+                <div class="schema-field">
+                  <span>是否必填</span>
+                  <div class="schema-required">
+                    <el-switch v-model="row.required" />
+                    <em>{{ row.required ? '必填' : '选填' }}</em>
+                  </div>
+                </div>
+                <div class="schema-field span-2">
+                  <span>参数说明</span>
+                  <el-input v-model="row.desc" placeholder="选填，展示在配置项下方" />
+                </div>
+                <div class="schema-field span-2">
+                  <span>参数默认值</span>
+                  <el-switch v-model="row.default" active-text="开启" inactive-text="关闭" v-if="row.type === 'boolean'" />
+                  <el-select v-model="row.default" clearable placeholder="从选项中选择" :teleported="false" v-else-if="row.type === 'options'">
+                    <el-option v-for="item in optionChoices(row)" :key="item.value" :label="item.label" :value="item.value" />
+                  </el-select>
+                  <el-input v-model="row.default" placeholder="留空表示没有默认值" v-else />
+                </div>
+              </div>
+              <div class="schema-options" v-if="row.type === 'options'">
+                <div class="schema-options-head">
+                  <b>选项</b>
+                  <el-button link type="primary" @click="addSchemaOption(row)">添加选项</el-button>
+                </div>
+                <div v-for="(opt, optIndex) in row.options" class="schema-option" :key="optIndex">
+                  <div class="schema-field">
+                    <span>显示名</span>
+                    <el-input v-model="opt.label" placeholder="如 HTTP" />
+                  </div>
+                  <div class="schema-field">
+                    <span>选项值</span>
+                    <el-input v-model="opt.value" placeholder="如 http" />
+                  </div>
+                  <el-button link type="danger" @click="removeSchemaOption(row, optIndex)">删除</el-button>
+                </div>
+              </div>
+            </div>
+            </div>
+            <el-button @click="addSchemaRow">添加参数</el-button>
+            <div class="schema-error" v-if="schemaPreviewError">{{ schemaPreviewError }}</div>
+            <pre class="schema-preview" v-if="schemaPreview">{{ schemaPreview }}</pre>
+          </div>
+        </el-form-item>
+        <el-form-item class="full" label="配置" prop="config">
+          <el-input v-model="installForm.config" :autosize="{ minRows: 3, maxRows: 8 }" class="gw-mono" placeholder='JSON 对象，地址和端口写在这里，如 {"ip":"","port":80}' type="textarea" />
+        </el-form-item>
+        <el-form-item class="full" label="备注">
+          <el-input v-model="installForm.remark" maxlength="255" :rows="2" type="textarea" />
         </el-form-item>
       </el-form>
+      </div>
       <template #footer>
         <el-button @click="installOpen = false">取消</el-button>
         <el-button :loading="installing" type="primary" @click="submitInstall">创建</el-button>
@@ -179,7 +289,7 @@
               clearable
               :options="field.options"
               style="width: 100%"
-              v-if="field.type === 'select'"
+              v-if="field.type === 'select' || field.type === 'options'"
             />
             <el-switch v-model="cfgForm.config[field.code]" v-else-if="field.type === 'boolean'" />
             <el-input-number
@@ -262,24 +372,25 @@
             </div>
           </div>
         </el-tab-pane>
-        <!--        <el-tab-pane label="运行日志" name="logs">-->
-        <!--          <div class="gw-filter-bar log-filter" style="margin-bottom: 12px">-->
-        <!--            <el-select-v2 v-model="logLevel" :options="LOG_LEVEL_OPTIONS" clearable placeholder="全部级别" style="width: 130px" />-->
-        <!--            <el-input v-model="logKeyword" clearable placeholder="关键字过滤" style="flex: 1" />-->
-        <!--            <el-button icon="Refresh" :loading="logLoading" size="small" @click="loadLogs">刷新</el-button>-->
-        <!--            <el-button :disabled="!displayLogs.length" icon="Download" size="small" @click="downloadLogs">下载日志</el-button>-->
-        <!--          </div>-->
-        <!--          <div class="gw-log-console" v-loading="logLoading">-->
-        <!--            <template v-if="displayLogs.length">-->
-        <!--              <div v-for="(log, idx) in displayLogs" class="log-line" :key="log.id || idx">-->
-        <!--                <span class="t">{{ formatLogTime(log.time) }}</span>-->
-        <!--                <span :class="'lv-' + log.level.toLowerCase()">[{{ padLevel(log.level) }}]</span>-->
-        <!--                <span> [{{ currentId }}] {{ log.message }}</span>-->
-        <!--              </div>-->
-        <!--            </template>-->
-        <!--            <div class="empty-log" v-else>暂无运行日志</div>-->
-        <!--          </div>-->
-        <!--        </el-tab-pane>-->
+        <el-tab-pane label="运行日志" name="logs">
+          <div class="gw-filter-bar log-filter" style="margin-bottom: 12px">
+            <el-select-v2 v-model="logType" :options="LOG_TYPE_OPTIONS" clearable placeholder="全部类型" style="width: 130px" />
+            <el-input v-model="logKeyword" clearable placeholder="关键字过滤" style="flex: 1" />
+            <el-button icon="Refresh" :loading="logLoading" size="small" @click="loadLogs(true)">刷新</el-button>
+            <el-button :disabled="!displayLogs.length" icon="Download" size="small" @click="downloadLogs">下载日志</el-button>
+          </div>
+          <div class="gw-log-console" v-loading="logLoading" @scroll.passive="onLogScroll">
+            <template v-if="displayLogs.length">
+              <div v-for="(log, idx) in displayLogs" class="log-line" :key="log.id || idx">
+                <span class="t">{{ log.time }}</span>
+                <span :class="'lv-' + log.type.toLowerCase()">[{{ formatLogType(log.type) }}]</span>
+                <span> {{ log.message }}</span>
+              </div>
+              <div class="log-more">{{ logLoadingMore ? '加载中...' : (logFinished ? '没有更多日志' : '向下滑动加载更多') }}</div>
+            </template>
+            <div class="empty-log" v-else>暂无运行日志</div>
+          </div>
+        </el-tab-pane>
       </el-tabs>
     </el-drawer>
   </div>
@@ -334,6 +445,12 @@ const LOG_LEVEL_OPTIONS = [
   { value: 'WARN', label: 'WARN' },
   { value: 'ERROR', label: 'ERROR' }
 ]
+const LOG_TYPE_OPTIONS = [
+  { value: '1', label: '插件启动' },
+  { value: '2', label: '插件停止' },
+  { value: '3', label: '参数更新' },
+  { value: '4', label: '运行异常' }
+]
 
 const loading = ref(false)
 const instances = ref([])
@@ -370,13 +487,196 @@ function resetFilters() {
   handleQuery()
 }
 
+const PROTOCOL_OPTIONS = ['HTTP', 'Websocket', 'MQTT', 'TCP', 'UDP', 'ModbusTCP', '厂商SDK', '串口协议', 'GB28181', 'ONVIF']
+const CAPABILITY_OPTIONS = [
+  { value: 'alarm', label: '告警' },
+  { value: 'monitor', label: '监测' },
+  { value: 'device', label: '设备' },
+  { value: 'control', label: '反控' },
+  { value: 'business', label: '业务' }
+]
+const SCHEMA_TYPE_OPTIONS = [
+  { value: 'string', label: '文本' },
+  { value: 'password', label: '密码' },
+  { value: 'textarea', label: '多行文本' },
+  { value: 'integer', label: '整数' },
+  { value: 'number', label: '数字' },
+  { value: 'boolean', label: '开关' },
+  { value: 'options', label: '选项' }
+]
 const installOpen = ref(false)
+let installScrollTimer = 0
+function onInstallScroll(event) {
+  const el = event.currentTarget
+  if (!el) return
+  el.classList.add('is-scrolling')
+  window.clearTimeout(installScrollTimer)
+  installScrollTimer = window.setTimeout(() => el.classList.remove('is-scrolling'), 700)
+}
 const installing = ref(false)
-const installForm = ref({ pluginId: undefined, instanceId: '', name: '', ip: '', port: undefined })
+function formatLogType(type) {
+  for (let i = 0; i < LOG_TYPE_OPTIONS.length; i++) {
+    let op = LOG_TYPE_OPTIONS[i]
+    if (type && type === op.value) {
+      return  op.label;
+    }
+  }
+  return ''
+}
+function emptySchemaOption() {
+  return { label: '', value: '' }
+}
+function emptySchemaRow() {
+  return { type: 'string', code: '', name: '', desc: '', required: false, default: '', options: [emptySchemaOption()] }
+}
+function emptyInstallForm() {
+  return {
+    pluginId: undefined,
+    code: '',
+    name: '',
+    version: '',
+    vendor: '',
+    protocol: '',
+    capabilityList: [],
+    schemaRows: [emptySchemaRow()],
+    config: '',
+    status: '0',
+    remark: ''
+  }
+}
+function splitCaps(value) {
+  if (Array.isArray(value)) return value.map((item) => String(item).trim()).filter(Boolean)
+  if (!value) return []
+  return String(value)
+    .split(/[,，/]/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+function joinCaps(selected) {
+  const picked = new Set(selected || [])
+  const ordered = CAPABILITY_OPTIONS.map((item) => item.value).filter((value) => picked.has(value))
+  const extra = [...picked].filter((value) => !ordered.includes(value))
+  return [...ordered, ...extra].join(',')
+}
+function schemaDefault(row) {
+  if (row.type === 'boolean') return !!row.default
+  const text = String(row.default ?? '').trim()
+  if (!text) return undefined
+  if (row.type === 'integer' && /^-?\d+$/.test(text)) return Number(text)
+  if (row.type === 'number' && /^-?\d+(\.\d+)?$/.test(text)) return Number(text)
+  return text
+}
+function schemaOptions(row) {
+  return (row.options || [])
+    .map((opt) => ({
+      label: String(opt.label || '').trim(),
+      value: String(opt.value || '').trim()
+    }))
+    .filter((opt) => opt.label || opt.value)
+}
+function schemaItems(rows) {
+  return (rows || [])
+    .map((row) => ({
+      type: row.type || 'string',
+      code: String(row.code || '').trim(),
+      name: String(row.name || '').trim(),
+      desc: String(row.desc || '').trim(),
+      required: !!row.required,
+      default: schemaDefault(row),
+      options: schemaOptions(row)
+    }))
+    .filter((row) => row.code || row.name || row.desc || row.options.length || (row.type !== 'boolean' && row.default !== undefined))
+}
+function schemaError(rows) {
+  const used = new Set()
+  for (const row of schemaItems(rows)) {
+    if (!row.code) return '请填写参数 code'
+    if (used.has(row.code)) return `参数 code 重复：${row.code}`
+    used.add(row.code)
+    if (row.type !== 'options') continue
+    if (!row.options.length) return `${row.code} 需要至少一个选项`
+    const values = new Set()
+    for (const opt of row.options) {
+      if (!opt.value) return `${row.code} 的选项需要填写 value`
+      if (values.has(opt.value)) return `${row.code} 的选项 value 重复：${opt.value}`
+      values.add(opt.value)
+    }
+  }
+  return ''
+}
+function buildSchemaJson(rows) {
+  const items = schemaItems(rows)
+  if (!items.length || schemaError(rows)) return ''
+  return JSON.stringify(
+    items.map((row) => {
+      const item = {
+        type: row.type,
+        code: row.code,
+        name: row.name || row.code,
+        desc: row.desc,
+        required: row.required
+      }
+      if (row.default !== undefined) item.default = row.default
+      if (row.type === 'options') {
+        item.options = row.options.map((opt) => ({ label: opt.label || opt.value, value: opt.value }))
+      }
+      return item
+    }),
+    null,
+    2
+  )
+}
+function optionChoices(row) {
+  return schemaOptions(row).map((opt) => ({ value: opt.value, label: opt.label || opt.value })).filter((opt) => opt.value)
+}
+function onSchemaTypeChange(row) {
+  if (row.type === 'boolean') row.default = false
+  else if (typeof row.default === 'boolean') row.default = ''
+  if (row.type === 'options' && (!row.options || !row.options.length)) row.options = [emptySchemaOption()]
+}
+function addSchemaOption(row) {
+  row.options.push(emptySchemaOption())
+}
+function removeSchemaOption(row, index) {
+  row.options.splice(index, 1)
+  if (!row.options.length) addSchemaOption(row)
+}
+function jsonFieldRule(kind) {
+  return {
+    trigger: 'blur',
+    validator: (rule, value, callback) => {
+      const text = String(value || '').trim()
+      if (!text) return callback()
+      try {
+        const parsed = JSON.parse(text)
+        if (kind === 'object' && (parsed == null || Array.isArray(parsed) || typeof parsed !== 'object')) {
+          return callback(new Error('配置必须是 JSON 对象'))
+        }
+        if (kind === 'array' && !Array.isArray(parsed)) {
+          return callback(new Error('配置参数 schema 必须是 JSON 数组'))
+        }
+        callback()
+      } catch {
+        callback(new Error('JSON 格式不正确'))
+      }
+    }
+  }
+}
+const installForm = ref(emptyInstallForm())
 const installRules = {
   pluginId: [{ required: true, message: '请选择插件类型', trigger: 'change' }],
-  name: [{ required: true, message: '请输入名称', trigger: 'blur' }]
+  code: [{ required: true, message: '请选择插件类型以生成编码', trigger: 'change' }],
+  name: [{ required: true, message: '请输入名称', trigger: 'blur' }],
+  config: [jsonFieldRule('object')]
 }
+const installProtocolOptions = computed(() => {
+  const current = installForm.value.protocol
+  const values = current && !PROTOCOL_OPTIONS.includes(current) ? [...PROTOCOL_OPTIONS, current] : PROTOCOL_OPTIONS
+  return values.map((value) => ({ value, label: value }))
+})
+const capabilityText = computed(() => joinCaps(installForm.value.capabilityList))
+const schemaPreview = computed(() => buildSchemaJson(installForm.value.schemaRows))
+const schemaPreviewError = computed(() => schemaError(installForm.value.schemaRows))
 const installRef = ref()
 
 
@@ -400,10 +700,18 @@ const hourlyTrend = ref([])
 const trendChartRef = ref(null)
 let trendChart = null
 const currentId = ref('')
+const LOG_PAGE_SIZE = 40
 const logLoading = ref(false)
+const logLoadingMore = ref(false)
+const logFinished = ref(false)
+const logPage = ref(1)
 const consoleLogs = ref([])
 const logKeyword = ref('')
 const logLevel = ref()
+const logType = ref()
+let logRequestSeq = 0
+let logFilterTimer = 0
+let openingLogs = false
 
 const runnableTypeOptions = computed(() =>
   (types.value || []).map((t) => ({
@@ -425,22 +733,8 @@ const pagedInstances = computed(() => {
   const start = (queryParams.pageNum - 1) * queryParams.pageSize
   return (instances.value || []).slice(start, start + queryParams.pageSize)
 })
-/** 原型控制台：级别 + 关键字过滤 */
-const displayLogs = computed(() => {
-  let list = consoleLogs.value || []
-  if (logLevel.value) {
-    list = list.filter((l) => l.level === logLevel.value)
-  }
-  if (logKeyword.value) {
-    const kw = logKeyword.value.toLowerCase()
-    list = list.filter((l) =>
-      String(l.message || '')
-        .toLowerCase()
-        .includes(kw)
-    )
-  }
-  return list
-})
+/** 已按类型和关键字向后台分页，这里只展示已加载的行 */
+const displayLogs = computed(() => consoleLogs.value || [])
 
 function emptyHealth() {
   return {
@@ -498,6 +792,11 @@ function failColor(row) {
   if ((row.state === 'stopped' || row.state === 'installed') && !row.todayMsgCount) return '#64748b'
   return n > 0 ? '#dc2626' : '#16a34a'
 }
+function errorColor(row) {
+  const n = Number(row.todayErrorCount || 0)
+  if ((row.state === 'stopped' || row.state === 'installed') && !row.todayMsgCount) return '#64748b'
+  return n > 0 ? '#dc2626' : '#16a34a'
+}
 function setBusy(id, v) {
   busy.value = { ...busy.value, [id]: v }
 }
@@ -530,7 +829,7 @@ async function loadList() {
 }
 
 function openInstall() {
-  installForm.value = { pluginId: undefined, instanceId: '', name: '', ip: '', port: undefined }
+  installForm.value = emptyInstallForm()
   installOpen.value = true
   if (!types.value.length) listPluginTypes().then((r) => (types.value = r.data || []))
 }
@@ -539,33 +838,62 @@ async function openInstallFor(row) {
     const res = await listPluginTypes()
     types.value = res.data || []
   }
+  const type = types.value.find((x) => x.code === row.pluginId)
   installForm.value = {
+    ...emptyInstallForm(),
     pluginId: row.pluginId,
-    instanceId: row.pluginId,
-    name: row.name || '',
-    ip: '',
-    port: undefined
+    code: row.pluginId,
+    name: row.name || type?.name || '',
+    version: type?.version || '',
+    vendor: type?.vendor || '',
+    protocol: type?.protocol || '',
+    capabilityList: splitCaps(type?.capabilities)
   }
   installOpen.value = true
 }
 function onTypePicked(code) {
   const t = types.value.find((x) => x.code === code)
-  installForm.value.instanceId = code
-  if (t) installForm.value.name = t.name
+  installForm.value.code = code
+  if (t) {
+    installForm.value.name = t.name || installForm.value.name
+    installForm.value.version = t.version || ''
+    installForm.value.vendor = t.vendor || ''
+    installForm.value.protocol = t.protocol || ''
+    installForm.value.capabilityList = splitCaps(t.capabilities)
+  }
+}
+function addSchemaRow() {
+  installForm.value.schemaRows.push(emptySchemaRow())
+}
+function removeSchemaRow(index) {
+  installForm.value.schemaRows.splice(index, 1)
+  if (!installForm.value.schemaRows.length) addSchemaRow()
 }
 function submitInstall() {
   installRef.value?.validate(async (ok) => {
     if (!ok) return
+    const schemaMsg = schemaError(installForm.value.schemaRows)
+    if (schemaMsg) {
+      proxy.$modal.msgError(schemaMsg)
+      return
+    }
     installing.value = true
     try {
+      const form = installForm.value
       await createPluginInstance({
-        pluginId: installForm.value.pluginId,
-        instanceId: installForm.value.pluginId,
-        name: installForm.value.name,
-        ip: installForm.value.ip || null,
-        port: installForm.value.port || null
+        pluginId: form.pluginId,
+        code: form.code,
+        name: form.name,
+        version: form.version || null,
+        vendor: form.vendor || null,
+        protocol: form.protocol || null,
+        capabilities: joinCaps(form.capabilityList) || null,
+        configSchema: buildSchemaJson(form.schemaRows) || null,
+        config: form.config || null,
+        status: form.status || '0',
+        remark: form.remark || null
       })
-      proxy.$modal.msgSuccess('实例已创建，请配置后启动')
+      proxy.$modal.msgSuccess(form.status === '1' ? '实例已创建并启动' : '实例已创建，请配置后启动')
       installOpen.value = false
       await loadList()
     } finally {
@@ -651,6 +979,8 @@ function normalizeSchema(schema) {
       let type = String(f.type || 'string').toLowerCase()
       if (type === 'switch') type = 'boolean'
       if (type === 'text') type = 'string'
+      if (type === 'select') type = 'options'
+      const fallback = f.default !== undefined ? f.default : f.defaultValue
       return {
         code,
         name: f.name || f.label || code,
@@ -661,7 +991,7 @@ function normalizeSchema(schema) {
           value: opt.value,
           label: opt.label ?? String(opt.value ?? '')
         })),
-        defaultValue: f.defaultValue
+        defaultValue: fallback
       }
     })
     .filter(Boolean)
@@ -699,7 +1029,7 @@ async function openConfig(row) {
     if (config[f.code] === undefined || config[f.code] === null || config[f.code] === '') {
       if (f.defaultValue !== undefined) config[f.code] = f.defaultValue
     }
-    if (f.type === 'select' && (config[f.code] === '' || config[f.code] === null)) {
+    if (f.type === 'options' && (config[f.code] === '' || config[f.code] === null)) {
       config[f.code] = undefined
     }
   })
@@ -763,16 +1093,25 @@ async function saveConfig() {
   }
 }
 
-async function openDrawer(row) {
+async function openDrawer(row, tab = 'stats') {
   currentId.value = row.instanceId
   drawerTitle.value = `${row.name} · 实例 ${row.instanceId}`
-  drawerTab.value = 'stats'
+  openingLogs = true
+  logKeyword.value = ''
+  logType.value = undefined
+  logLevel.value = undefined
+  drawerTab.value = tab
   fillHealth(row)
   drawerOpen.value = true
-  logKeyword.value = ''
-  logLevel.value = undefined
-  // 「运行日志」页签目前未启用，不再每次打开都白拉 200 条日志
-  await loadDrawerStats(row.instanceId)
+  try {
+    if (tab === 'logs') {
+      await loadLogs(true)
+    } else {
+      await loadDrawerStats(row.instanceId)
+    }
+  } finally {
+    openingLogs = false
+  }
 }
 
 async function loadDrawerStats(id) {
@@ -871,23 +1210,45 @@ function mapToConsoleLine(row) {
     id: row.id,
     time: row.createTime || '',
     level,
+    type: row.type,
     message: text
   }
 }
 
-async function loadLogs() {
+async function loadLogs(reset = true) {
   if (!currentId.value) return
-  logLoading.value = true
+  if (!reset && (logFinished.value || logLoading.value || logLoadingMore.value)) return
+  const seq = ++logRequestSeq
+  const page = reset ? 1 : logPage.value + 1
+  const instanceId = currentId.value
+  if (reset) logLoading.value = true
+  else logLoadingMore.value = true
   try {
-    const res = await getPluginInstanceLogs(currentId.value, {
-      pageNum: 1,
-      pageSize: 200,
-      orderByColumn: 'create_time',
-      isAsc: 'desc'
+    const res = await getPluginInstanceLogs(instanceId, {
+      pageNum: page,
+      pageSize: LOG_PAGE_SIZE,
+      type: logType.value || undefined,
+      keyword: logKeyword.value ? logKeyword.value.trim() : undefined
     })
-    consoleLogs.value = (res.rows || []).map(mapToConsoleLine)
+    if (seq !== logRequestSeq || currentId.value !== instanceId) return
+    const rows = (res.rows || []).map(mapToConsoleLine)
+    consoleLogs.value = reset ? rows : consoleLogs.value.concat(rows)
+    logPage.value = page
+    const total = Number(res.total || 0)
+    logFinished.value = rows.length < LOG_PAGE_SIZE || consoleLogs.value.length >= total
   } finally {
-    logLoading.value = false
+    if (seq === logRequestSeq) {
+      logLoading.value = false
+      logLoadingMore.value = false
+    }
+  }
+}
+
+function onLogScroll(event) {
+  const el = event.currentTarget
+  if (!el || logFinished.value || logLoading.value || logLoadingMore.value) return
+  if (el.scrollHeight - el.scrollTop - el.clientHeight <= 48) {
+    loadLogs(false)
   }
 }
 
@@ -903,7 +1264,7 @@ function formatLogTime(t) {
   return m ? m[1] : s
 }
 function downloadLogs() {
-  const lines = displayLogs.value.map((l) => `${formatLogTime(l.time)} [${padLevel(l.level)}] [${currentId.value}] ${l.message}`)
+  const lines = displayLogs.value.map((l) => `${l.time} [${formatLogType(l.type)}] ${l.message}`)
   if (!lines.length) {
     proxy.$modal.msgWarning('暂无可下载日志')
     return
@@ -925,6 +1286,12 @@ watch(drawerOpen, (open) => {
 })
 watch(drawerTab, (t) => {
   if (t === 'stats') nextTick(() => renderTrend())
+  if (t === 'logs' && !openingLogs) loadLogs(true)
+})
+watch([logType, logKeyword], () => {
+  if (!drawerOpen.value || drawerTab.value !== 'logs' || openingLogs) return
+  window.clearTimeout(logFilterTimer)
+  logFilterTimer = window.setTimeout(() => loadLogs(true), 300)
 })
 onBeforeUnmount(() => {
   disposeTrendChart()
@@ -1029,18 +1396,116 @@ loadList()
   font-size: 13px;
   line-height: 1.5;
 }
+
+.schema-builder {
+  width: 100%;
+}
+.schema-list {
+  margin-bottom: 10px;
+}
+.schema-item {
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+}
+.schema-item-head,
+.schema-options-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.schema-item-head b,
+.schema-options-head b {
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 600;
+}
+.schema-fields {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(0, 1.15fr) minmax(0, 1.15fr) 112px;
+  column-gap: 28px;
+  row-gap: 12px;
+}
+.schema-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.schema-field > span {
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.schema-field :deep(.el-select),
+.schema-field :deep(.el-input) {
+  width: 100%;
+  min-width: 0;
+}
+.schema-field.span-2 {
+  grid-column: span 2;
+}
+.schema-required {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+}
+.schema-required em {
+  color: #334155;
+  font-style: normal;
+  font-size: 13px;
+}
+.schema-options {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+.schema-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: end;
+  margin-bottom: 8px;
+}
+.schema-error {
+  margin-top: 8px;
+  color: #dc2626;
+  font-size: 12px;
+}
+.schema-preview {
+  max-height: 180px;
+  overflow: auto;
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.install-grid,
 .cfg-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 4px 20px;
 }
+.install-grid :deep(.el-form-item),
 .cfg-grid :deep(.el-form-item) {
   margin-bottom: 14px;
   min-width: 0;
 }
+.install-grid :deep(.el-form-item__content),
 .cfg-grid :deep(.el-form-item__content) {
   min-width: 0;
 }
+.install-grid :deep(.el-input),
 .cfg-grid :deep(.el-input),
 .cfg-grid :deep(.el-select),
 .cfg-grid :deep(.el-select-v2),
@@ -1048,6 +1513,8 @@ loadList()
 .cfg-grid :deep(.el-textarea) {
   width: 100%;
 }
+.install-grid :deep(.el-form-item.full),
+.install-grid .full,
 .cfg-grid :deep(.el-form-item.full),
 .cfg-grid .full {
   grid-column: 1 / -1;
@@ -1170,25 +1637,36 @@ loadList()
   color: #64748b;
   margin-right: 6px;
 }
-.log-line .lv-info {
+.log-line .lv-3 {
   color: #38bdf8;
 }
-.log-line .lv-debug {
-  color: #94a3b8;
+.log-line .lv-1 {
+  color: #16a34a;
 }
-.log-line .lv-warn {
+.log-line .lv-2 {
   color: #facc15;
 }
-.log-line .lv-error {
+.log-line .lv-4 {
   color: #f87171;
 }
 .empty-log {
   color: #64748b;
 }
+.log-more {
+  margin-top: 8px;
+  color: #64748b;
+  text-align: center;
+}
 @media (max-width: 900px) {
+  .install-grid,
   .cfg-grid,
-  .stat-row {
+  .stat-row,
+  .schema-fields,
+  .schema-option {
     grid-template-columns: 1fr;
+  }
+  .schema-field.span-2 {
+    grid-column: auto;
   }
 }
 </style>
@@ -1201,5 +1679,21 @@ loadList()
 }
 .plugin-drawer .el-drawer__body {
   padding-top: 8px;
+}
+.plugin-config-dialog.el-dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: 95vh;
+  overflow: hidden;
+}
+.plugin-config-dialog .el-dialog__body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.plugin-config-dialog .install-scroll {
+  max-height: calc(78vh - 124px);
+  overflow: auto;
+  scrollbar-width: none;
 }
 </style>

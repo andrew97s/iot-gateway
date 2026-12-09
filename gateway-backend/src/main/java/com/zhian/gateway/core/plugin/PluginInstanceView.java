@@ -34,6 +34,7 @@ public class PluginInstanceView {
     private Long deviceCount;
     private Long todayMsgCount;
     private Long todayFailCount;
+    private Long todayErrorCount;
     private Long msgCount;
     private Long errCount;
     private Integer restartCount;

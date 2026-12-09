@@ -1,13 +1,15 @@
 package com.zhian.gateway.core.plugin;
 
 import com.zhian.gateway.common.annotation.Log;
+import com.zhian.gateway.common.exception.ServiceException;
 import com.zhian.gateway.common.core.controller.BaseController;
 import com.zhian.gateway.common.core.domain.R;
 import com.zhian.gateway.common.core.page.TableDataInfo;
 import com.zhian.gateway.common.enums.BusinessType;
-import com.zhian.gateway.sys.domain.ZaPlatformLog;
+import com.zhian.gateway.sys.domain.ZaPluginLog;
 import com.zhian.gateway.sys.domain.ZaPlugin;
-import com.zhian.gateway.sys.service.IZaPlatformLogService;
+import com.zhian.gateway.sys.domain.ZaPluginLog;
+import com.zhian.gateway.sys.service.IZaPluginLogService;
 import com.zhian.gateway.sys.service.IZaSysMessageService;
 import com.zhian.gateway.sys.service.IZaPluginService;
 import io.swagger.annotations.Api;
@@ -31,7 +33,7 @@ public class ZaPluginController extends BaseController {
     @Autowired
     private IZaPluginService pluginService;
     @Autowired
-    private IZaPlatformLogService platformLogService;
+    private IZaPluginLogService pluginLogService;
     @Autowired
     private IZaSysMessageService messageService;
 
@@ -74,13 +76,18 @@ public class ZaPluginController extends BaseController {
     @Log(title = "安装插件实例", businessType = BusinessType.INSERT)
     @PostMapping("/instances")
     public R createInstance(@RequestBody Map<String, Object> body) {
-        String pluginId = str(body.get("pluginId"));
-        String instanceId = str(body.get("instanceId"));
-        String name = str(body.get("name"));
-        String ip = str(body.get("ip"));
-        Integer port = body.get("port") == null || "".equals(body.get("port"))
-                ? null : Integer.valueOf(String.valueOf(body.get("port")));
-        return success(pluginManager.install(pluginId, instanceId, name, ip, port));
+        ZaPlugin plugin = new ZaPlugin();
+        plugin.setCode(str(body.get("code")));
+        plugin.setName(str(body.get("name")));
+        plugin.setVersion(str(body.get("version")));
+        plugin.setVendor(str(body.get("vendor")));
+        plugin.setProtocol(str(body.get("protocol")));
+        plugin.setCapabilities(str(body.get("capabilities")));
+        plugin.setConfigSchema(text(body.get("configSchema")));
+        plugin.setConfig(text(body.get("config")));
+        plugin.setStatus(str(body.get("status")));
+        plugin.setRemark(str(body.get("remark")));
+        return success(pluginManager.install(str(body.get("pluginId")), plugin));
     }
 
     @ApiOperation("更新实例配置（热生效）")
@@ -143,37 +150,20 @@ public class ZaPluginController extends BaseController {
     @PreAuthorize("@ss.hasPermi('sys:platform:list')")
     @GetMapping("/instances/{instanceId}/stats")
     public R stats(@PathVariable String instanceId) {
-        pluginManager.getInstance(instanceId); // 校验存在
+        ZaPlugin plugin = pluginService.selectZaPluginByCode(instanceId);
+        if (plugin == null) {
+            throw new ServiceException("插件实例不存在: " + instanceId);
+        }
         Map<String, Object> data = new LinkedHashMap<>();
-        long total = 0L, failed = 0L, todayTotal = 0L, todayFailed = 0L;
-        List<Map<String, Object>> all = messageService.countByPlatform();
-        if (all != null) {
-            for (Map<String, Object> row : all) {
-                if (instanceId.equals(String.valueOf(row.get("pfCode")))) {
-                    total = toLong(row.get("total"));
-                    failed = toLong(row.get("failedCount"));
-                    break;
-                }
-            }
-        }
-        List<Map<String, Object>> today = messageService.countTodayByPlatform();
-        if (today != null) {
-            for (Map<String, Object> row : today) {
-                if (instanceId.equals(String.valueOf(row.get("pfCode")))) {
-                    todayTotal = toLong(row.get("total"));
-                    todayFailed = toLong(row.get("failedCount"));
-                    break;
-                }
-            }
-        }
-        data.put("total", total);
-        data.put("failedCount", failed);
-        data.put("todayTotal", todayTotal);
-        data.put("todayFailed", todayFailed);
+        Map<String, Object> history = messageService.countByPlatformCode(instanceId);
+        Map<String, Object> today = messageService.countTodayByPlatformCode(instanceId);
+        data.put("total", toLong(history.get("total")));
+        data.put("failedCount", toLong(history.get("failedCount")));
+        data.put("todayTotal", toLong(today.get("total")));
+        data.put("todayFailed", toLong(today.get("failedCount")));
         data.put("typeDist", messageService.countTodayByTypeAndPlatform(instanceId));
         data.put("hourlyTrend", messageService.selectHourlyTrendByPlatform(instanceId));
-        data.put("runtime", ThirdApplicationRunner.getPlatformStats(
-                PluginManager.resolvePluginId(pluginService.selectZaPluginByCode(instanceId))));
+        data.put("runtime", ThirdApplicationRunner.getPlatformStats(PluginManager.resolvePluginId(plugin)));
         data.put("restartCount", pluginManager.getRestartCount(instanceId));
         return success(data);
     }
@@ -181,13 +171,15 @@ public class ZaPluginController extends BaseController {
     @ApiOperation("实例运行日志")
     @PreAuthorize("@ss.hasPermi('sys:platform:list')")
     @GetMapping("/instances/{instanceId}/logs")
-    public TableDataInfo logs(@PathVariable String instanceId) {
+    public TableDataInfo logs(@PathVariable String instanceId,
+                              @RequestParam(value = "type", required = false) String type,
+                              @RequestParam(value = "keyword", required = false) String keyword) {
         ZaPlugin p = pluginService.selectZaPluginByCode(instanceId);
         if (p == null) {
             return getDataTable(Collections.emptyList());
         }
         startPage();
-        List<ZaPlatformLog> list = platformLogService.selectByPlatformId(p.getId());
+        List<ZaPluginLog> list = pluginLogService.selectByPluginId(p.getId(), type, keyword);
         return getDataTable(list);
     }
 
@@ -200,11 +192,23 @@ public class ZaPluginController extends BaseController {
         if (p == null) {
             return error("实例不存在");
         }
-        return toAjax(platformLogService.clearByPlatformId(p.getId()));
+        return toAjax(pluginLogService.clearByPluginId(p.getId()));
     }
 
     private static String str(Object v) {
         return v == null ? null : String.valueOf(v).trim();
+    }
+
+    /** 配置和 schema 按原文保存，对象则先转成 JSON */
+    private static String text(Object v) {
+        if (v == null) {
+            return null;
+        }
+        if (v instanceof String) {
+            String text = ((String) v).trim();
+            return text.isEmpty() ? null : text;
+        }
+        return com.alibaba.fastjson2.JSON.toJSONString(v);
     }
 
     private static long toLong(Object v) {

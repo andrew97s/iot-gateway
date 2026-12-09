@@ -38,4 +38,39 @@
     <delete id="deleteAll">
         DELETE FROM za_sys_message_log
     </delete>
+
+    <select id="selectByMessageCreateTimeBefore" resultMap="ZaSysMessagePushLogResult">
+        SELECT l.id, l.message_id, l.type, l.target, l.time, l.status, l.fail_reason
+        FROM za_sys_message_log l
+                 INNER JOIN za_sys_message m ON m.id = l.message_id
+        WHERE m.create_time &lt; #{deadline}
+          AND l.id &gt; #{lastId}
+        ORDER BY l.id
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectOrphansAfter" resultMap="ZaSysMessagePushLogResult">
+        SELECT l.id, l.message_id, l.type, l.target, l.time, l.status, l.fail_reason
+        FROM za_sys_message_log l
+        WHERE l.id &gt; #{lastId}
+          AND NOT EXISTS (
+            SELECT 1 FROM za_sys_message m WHERE m.id = l.message_id
+        )
+        ORDER BY l.id
+        LIMIT #{limit}
+    </select>
+
+    <delete id="deleteByMessageCreateTimeBefore">
+        DELETE FROM za_sys_message_log
+        WHERE message_id IN (
+            SELECT id FROM za_sys_message WHERE create_time &lt; #{deadline}
+        )
+    </delete>
+
+    <delete id="deleteOrphans">
+        DELETE FROM za_sys_message_log
+        WHERE NOT EXISTS (
+            SELECT 1 FROM za_sys_message m WHERE m.id = za_sys_message_log.message_id
+        )
+    </delete>
 </mapper>
